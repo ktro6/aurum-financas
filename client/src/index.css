@@ -1,0 +1,346 @@
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+
+@import "tailwindcss";
+@import "@fontsource/plus-jakarta-sans/400.css";
+@import "@fontsource/plus-jakarta-sans/500.css";
+@import "@fontsource/plus-jakarta-sans/600.css";
+@import "@fontsource/plus-jakarta-sans/700.css";
+@import "@fontsource/plus-jakarta-sans/800.css";
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "./themes/aurum/aurum.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Paleta Modo Claro — Marfim Quente & Ouro Antigo (WCAG AA+) */
+  --bg-shell: #f1efe9;
+  --bg-canvas: #f7f6f2;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f3f1eb;
+  --border-subtle: #e3ded4;
+  --border-strong: #c4bcb0;
+
+  --text-primary: #17171a;
+  --text-secondary: #43434c;
+  --text-muted: #5c5c66;
+
+  --accent-gold: #9e6f1e;
+  --accent-gold-hover: #875d16;
+  --accent-gold-soft: rgba(158, 111, 30, 0.12);
+  --accent-gold-fg: #ffffff;
+
+  --accent-emerald: #17824a;
+  --accent-emerald-soft: rgba(23, 130, 74, 0.12);
+  --accent-warning: #b47806;
+  --accent-warning-soft: rgba(180, 120, 6, 0.13);
+  --accent-danger: #c72c2c;
+  --accent-danger-soft: rgba(199, 44, 44, 0.11);
+
+  --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --hover-shadow: 0 10px 24px -10px rgba(23, 23, 26, 0.12);
+
+  /* Motion tokens (sincronizados com o tema Astryx Aurum) */
+  --m-in: 150ms;
+  --m-out: 120ms;
+  --m-press: 90ms;
+  --m-panel: 200ms;
+  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark {
+  /* Paleta Modo Escuro — Obsidiana Fosca & Ouro Champagne (WCAG AA+) */
+  --bg-shell: #101012;
+  --bg-canvas: #18181b;
+  --bg-surface: #202024;
+  --bg-surface-elevated: #28282e;
+  --border-subtle: #2f2f37;
+  --border-strong: #4e4e5a;
+
+  --text-primary: #f5f5f7;
+  --text-secondary: #c9c9d2;
+  --text-muted: #9a9aa6;
+
+  --accent-gold: #ddb15b;
+  --accent-gold-hover: #cfa048;
+  --accent-gold-soft: rgba(221, 177, 91, 0.15);
+  --accent-gold-fg: #141416;
+
+  --accent-emerald: #52c785;
+  --accent-emerald-soft: rgba(82, 199, 133, 0.15);
+  --accent-warning: #eab308;
+  --accent-warning-soft: rgba(234, 179, 8, 0.15);
+  --accent-danger: #f06565;
+  --accent-danger-soft: rgba(240, 101, 101, 0.15);
+
+  /* Highlight superior interno de 1px para acabamento executivo sem sombra turva */
+  --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --hover-shadow: 0 14px 28px -12px rgba(0, 0, 0, 0.55);
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-padding-top: 76px;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    min-height: 100%;
+    line-height: 1.55;
+    letter-spacing: 0.005em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+    caret-color: var(--accent-gold);
+  }
+
+  /* Compensação perceptual para texto claro sobre superfície escura (Impeccable typeset.md) */
+  .dark body {
+    line-height: 1.6;
+    letter-spacing: 0.008em;
+  }
+
+  a {
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1.5px;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background-color: var(--accent-gold);
+    color: var(--accent-gold-fg);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-gold);
+    outline-offset: 2px;
+    transition: none !important;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--accent-gold) 75%, transparent);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--accent-gold);
+  }
+
+  .dark input[type='date'],
+  .dark input[type='month'] {
+    color-scheme: dark;
+  }
+}
+
+@layer components {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  /* Números tabulares alinhados para moeda e datas — sem monospace artificial */
+  .num,
+  .font-mono {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1;
+  }
+
+  /* Skip link acessível */
+  .skip-link {
+    position: fixed;
+    top: 10px;
+    left: 12px;
+    z-index: 100;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--accent-gold);
+    color: var(--accent-gold-fg);
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+    transform: translateY(-140%);
+  }
+
+  .skip-link:focus {
+    transform: translateY(0);
+  }
+
+  /* Superfícies & Profundidade */
+  .aurum-shell {
+    background-color: var(--bg-shell);
+  }
+
+  .aurum-canvas {
+    background-color: var(--bg-canvas);
+  }
+
+  .aurum-surface {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    box-shadow: var(--surface-highlight);
+  }
+
+  .aurum-surface-elevated {
+    background-color: var(--bg-surface-elevated);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .aurum-gold-header {
+    background-color: var(--accent-gold);
+    color: var(--accent-gold-fg);
+  }
+
+  /* Camada de Motion Tátil */
+  .aurum-btn {
+    transition:
+      background-color var(--m-out) var(--ease-ui),
+      border-color var(--m-out) var(--ease-ui),
+      color var(--m-out) var(--ease-ui),
+      transform var(--m-out) var(--ease-ui),
+      opacity var(--m-out) var(--ease-ui);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .aurum-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+      transition-duration: var(--m-in);
+    }
+
+    .aurum-card-interactive {
+      transition:
+        transform 180ms var(--ease-ui),
+        border-color 180ms var(--ease-ui),
+        box-shadow 180ms var(--ease-ui);
+    }
+
+    .aurum-card-interactive:hover {
+      transform: translateY(-2px);
+      border-color: color-mix(in srgb, var(--accent-gold) 55%, var(--border-subtle));
+      box-shadow: var(--surface-highlight), var(--hover-shadow);
+    }
+  }
+
+  .aurum-btn:active:not(:disabled) {
+    transform: translateY(1px) scale(0.985);
+    transition-duration: var(--m-press);
+  }
+
+  /* Ajustes sutis para a variante esmeralda em botões Astryx */
+  .aurum-btn-emerald {
+    background-color: var(--accent-emerald) !important;
+    color: #0b1f14 !important;
+  }
+
+  .aurum-btn-emerald:hover:not(:disabled) {
+    filter: brightness(0.95);
+  }
+
+  /* Garante alto contraste e números tabulares em tooltips Recharts (rosca e barras) */
+  .recharts-default-tooltip {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .recharts-default-tooltip .recharts-tooltip-label {
+    color: var(--text-secondary) !important;
+  }
+
+  .recharts-default-tooltip .recharts-tooltip-item-name,
+  .recharts-default-tooltip .recharts-tooltip-item-separator,
+  .recharts-default-tooltip .recharts-tooltip-item-value {
+    color: inherit;
+  }
+
+  /* Garante alto contraste de <Kbd> dentro de Tooltips invertidos (claro e escuro) */
+  :is(.astryx-tooltip, [role='tooltip']) .astryx-kbd-key {
+    color: var(--bg-surface);
+    background-color: color-mix(in srgb, var(--bg-surface) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--bg-surface) 24%, transparent);
+    border-bottom-width: 2px;
+    border-bottom-color: color-mix(in srgb, var(--bg-surface) 40%, transparent);
+    font-weight: 700;
+  }
+
+  /* Camada visual da apresentação interativa por tela */
+  .aurum-tour-ring {
+    box-shadow:
+      0 0 0 2px var(--accent-gold),
+      0 0 0 6px var(--accent-gold-soft),
+      0 14px 36px -12px rgba(0, 0, 0, 0.45);
+    transition:
+      top 220ms var(--ease-enter),
+      left 220ms var(--ease-enter),
+      width 220ms var(--ease-enter),
+      height 220ms var(--ease-enter);
+  }
+
+  .aurum-tour-card {
+    transition:
+      top 220ms var(--ease-enter),
+      left 220ms var(--ease-enter),
+      opacity 160ms var(--ease-ui);
+  }
+}
+
+/* Garante legibilidade e evita zoom automático no iOS (< 640px) */
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Respeito total a prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .aurum-btn,
+  .aurum-card-interactive,
+  .aurum-tour-ring,
+  .aurum-tour-card {
+    transition-property: background-color, border-color, color, opacity !important;
+    transform: none !important;
+  }
+}

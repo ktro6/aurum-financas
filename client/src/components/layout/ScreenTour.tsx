@@ -1,0 +1,639 @@
+import React, {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import {
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Lightbulb,
+  MousePointerClick,
+  X,
+} from 'lucide-react';
+import { Kbd } from '@astryxdesign/core/Kbd';
+import { Button } from '@/components/ui/primitives';
+import {
+  computeTourCardPosition,
+  resolveScreenTour,
+  type ScreenTourStep,
+  type SpotlightRect,
+} from '@/lib/screen-tours';
+
+const SPOTLIGHT_PAD = 8;
+const TOPBAR_HEIGHT = 64;
+
+function findVisibleTarget(step: ScreenTourStep | undefined): HTMLElement | null {
+  if (!step || typeof document === 'undefined') return null;
+  const candidates = [step.selector, step.fallbackSelector].filter(
+    (s): s is string => Boolean(s)
+  );
+  for (const selector of candidates) {
+    const el = document.querySelector<HTMLElement>(selector);
+    if (!el) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      return el;
+    }
+  }
+  return null;
+}
+
+function clampSpotlightToViewport(
+  raw: DOMRect,
+  viewport: { width: number; height: number },
+  isMobile: boolean
+): SpotlightRect {
+  const pad = SPOTLIGHT_PAD;
+  const minTop = TOPBAR_HEIGHT - 4;
+  const maxBottom = isMobile ? viewport.height - 230 : viewport.height - 12;
+
+  const paddedTop = raw.top - pad;
+  const paddedLeft = raw.left - pad;
+  const paddedBottom = raw.bottom + pad;
+  const paddedRight = raw.right + pad;
+
+  const top = Math.max(minTop, Math.min(paddedTop, viewport.height - 40));
+  const left = Math.max(8, paddedLeft);
+  const right = Math.min(viewport.width - 8, paddedRight);
+  const bottom = Math.max(
+    top + 36,
+    Math.min(paddedBottom, Math.max(top + 64, maxBottom))
+  );
+
+  return {
+    top,
+    left,
+    width: Math.max(36, right - left),
+    height: Math.max(36, bottom - top),
+  };
+}
+
+export function ScreenTour({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const maskId = useId().replace(/:/g, '');
+
+  const tour = useMemo(
+    () => resolveScreenTour(location.pathname, location.search),
+    [location.pathname, location.search]
+  );
+
+  const [stepIndex, setStepIndex] = useState(0);
+  const [domTick, setDomTick] = useState(0);
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
+  const [spotlight, setSpotlight] = useState<SpotlightRect | null>(null);
+  const [cardSize, setCardSize] = useState({ width: 372, height: 280 });
+
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const prevPathRef = useRef(location.pathname);
+  const prevSearchRef = useRef(location.search);
+
+  // Reavalia passos opcionais conforme o DOM atual da página
+  const activeSteps = useMemo(() => {
+    if (!open) return tour.steps;
+    // Referencia domTick para reavaliar após renderizações assíncronas (ex.: carregamento de cartões)
+    void domTick;
+    const filtered = tour.steps.filter((step) => {
+      if (!step.optional) return true;
+      return findVisibleTarget(step) !== null;
+    });
+    return filtered.length > 0 ? filtered : tour.steps;
+  }, [open, tour.steps, domTick]);
+
+  const safeIndex = Math.min(stepIndex, Math.max(0, activeSteps.length - 1));
+  const currentStep = activeSteps[safeIndex];
+  const isFirst = safeIndex === 0;
+  const isLast = safeIndex >= activeSteps.length - 1;
+  const isMobile = viewport.width < 640;
+
+  // Ao abrir, começa do primeiro passo e reavalia o DOM
+  useEffect(() => {
+    if (!open) return;
+    setStepIndex(0);
+    setDomTick((t) => t + 1);
+    prevPathRef.current = location.pathname;
+    prevSearchRef.current = location.search;
+  }, [open]);
+
+  // Se o usuário mudar de rota principal, encerra o tour; se mudar de aba na mesma tela, reinicia na nova aba
+  useEffect(() => {
+    if (!open) {
+      prevPathRef.current = location.pathname;
+      prevSearchRef.current = location.search;
+      return;
+    }
+
+    if (location.pathname !== prevPathRef.current) {
+      prevPathRef.current = location.pathname;
+      prevSearchRef.current = location.search;
+      onClose();
+      return;
+    }
+
+    if (location.search !== prevSearchRef.current) {
+      prevSearchRef.current = location.search;
+      setStepIndex(0);
+      // Aguarda o ciclo de montagem da nova aba antes de medir os elementos [data-tour]
+      const raf = window.requestAnimationFrame(() => {
+        setDomTick((t) => t + 1);
+      });
+      const timer = window.setTimeout(() => {
+        setDomTick((t) => t + 1);
+      }, 90);
+      return () => {
+        window.cancelAnimationFrame(raf);
+        window.clearTimeout(timer);
+      };
+    }
+  }, [open, location.pathname, location.search, onClose]);
+
+  // Mede o elemento destacado em tempo real
+  const measureTarget = useCallback(() => {
+    if (!open || !currentStep) {
+      setSpotlight(null);
+      return;
+    }
+
+    const nextViewport = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+    setViewport((prev) =>
+      prev.width === nextViewport.width && prev.height === nextViewport.height
+        ? prev
+        : nextViewport
+    );
+
+    const target = findVisibleTarget(currentStep);
+    if (!target) {
+      setSpotlight(null);
+      return;
+    }
+
+    const raw = target.getBoundingClientRect();
+    const clamped = clampSpotlightToViewport(
+      raw,
+      nextViewport,
+      nextViewport.width < 640
+    );
+
+    setSpotlight((prev) => {
+      if (
+        prev &&
+        Math.abs(prev.top - clamped.top) < 1 &&
+        Math.abs(prev.left - clamped.left) < 1 &&
+        Math.abs(prev.width - clamped.width) < 1 &&
+        Math.abs(prev.height - clamped.height) < 1
+      ) {
+        return prev;
+      }
+      return clamped;
+    });
+  }, [open, currentStep]);
+
+  // Auto-scroll suave até o alvo ao mudar de passo
+  useEffect(() => {
+    if (!open || !currentStep) return;
+
+    const target = findVisibleTarget(currentStep);
+    if (!target) {
+      setSpotlight(null);
+      return;
+    }
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const behavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth';
+
+    const rect = target.getBoundingClientRect();
+    const vh = window.innerHeight;
+    const mobile = window.innerWidth < 640;
+    const bottomSafe = mobile ? 270 : 96;
+    const isOutOfView = rect.top < TOPBAR_HEIGHT + 8 || rect.bottom > vh - bottomSafe;
+
+    if (isOutOfView) {
+      const isTall = rect.height > vh * 0.58;
+      if (isTall || mobile) {
+        const desiredTop = Math.max(0, window.scrollY + rect.top - (TOPBAR_HEIGHT + 16));
+        window.scrollTo({ top: desiredTop, behavior });
+      } else {
+        target.scrollIntoView({ behavior, block: 'center', inline: 'nearest' });
+      }
+    }
+
+    measureTarget();
+    const t1 = window.setTimeout(measureTarget, 180);
+    const t2 = window.setTimeout(measureTarget, 420);
+
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [open, currentStep, safeIndex, domTick, measureTarget]);
+
+  // Observa scroll, resize e mudanças de tamanho do elemento alvo
+  useEffect(() => {
+    if (!open) return;
+
+    let rafId = 0;
+    const scheduleMeasure = () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(measureTarget);
+    };
+
+    window.addEventListener('scroll', scheduleMeasure, true);
+    window.addEventListener('resize', scheduleMeasure);
+
+    const target = findVisibleTarget(currentStep);
+    let resizeObserver: ResizeObserver | null = null;
+    if (target && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(scheduleMeasure);
+      resizeObserver.observe(target);
+    }
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', scheduleMeasure, true);
+      window.removeEventListener('resize', scheduleMeasure);
+      resizeObserver?.disconnect();
+    };
+  }, [open, currentStep, measureTarget]);
+
+  // Mede o tamanho real do card para posicionamento sem cortes
+  useLayoutEffect(() => {
+    if (!open || !cardRef.current) return;
+    const el = cardRef.current;
+
+    const updateCardSize = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        setCardSize((prev) =>
+          Math.abs(prev.width - r.width) < 1 && Math.abs(prev.height - r.height) < 1
+            ? prev
+            : { width: r.width, height: r.height }
+        );
+      }
+    };
+
+    updateCardSize();
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateCardSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [open, safeIndex, tour.id]);
+
+  const goPrev = useCallback(() => {
+    setStepIndex((idx) => Math.max(0, idx - 1));
+  }, []);
+
+  const goNext = useCallback(() => {
+    if (safeIndex >= activeSteps.length - 1) {
+      onClose();
+      return;
+    }
+    setStepIndex((idx) => Math.min(activeSteps.length - 1, idx + 1));
+  }, [safeIndex, activeSteps.length, onClose]);
+
+  const handleGoNextTab = useCallback(() => {
+    if (!tour.nextTab) return;
+    navigate(tour.nextTab.to);
+  }, [navigate, tour.nextTab]);
+
+  // Navegação por teclado: ←, →, Enter e Esc
+  useEffect(() => {
+    if (!open) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const isTyping =
+        activeEl &&
+        (activeEl.tagName === 'INPUT' ||
+          activeEl.tagName === 'TEXTAREA' ||
+          activeEl.tagName === 'SELECT' ||
+          activeEl.isContentEditable);
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        goNext();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goPrev();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, goNext, goPrev, onClose]);
+
+  if (!open || !currentStep || typeof document === 'undefined') {
+    return null;
+  }
+
+  const placement = computeTourCardPosition({
+    targetRect: spotlight,
+    viewport,
+    cardSize,
+  });
+
+  const progressPct = Math.round(((safeIndex + 1) / activeSteps.length) * 100);
+
+  const cardStyle: React.CSSProperties =
+    placement.mode === 'bottom-sheet'
+      ? {
+          left: 12,
+          right: 12,
+          bottom: 'calc(12px + env(safe-area-inset-bottom))',
+        }
+      : placement.mode === 'centered'
+        ? {
+            top: '50%',
+            left: '50%',
+            transform: 'translate(-50%, -50%)',
+            width: 'min(400px, calc(100vw - 32px))',
+          }
+        : {
+            top: placement.top,
+            left: placement.left,
+            width: 'min(384px, calc(100vw - 32px))',
+          };
+
+  return createPortal(
+    <div className="aurum-tour-root" role="presentation">
+      {/* Zonas clicáveis fora do destaque (mantêm o elemento destacado livre para interação real) */}
+      {spotlight ? (
+        <>
+          <div
+            aria-hidden="true"
+            onClick={onClose}
+            className="fixed z-[69] left-0 right-0 top-0"
+            style={{ height: Math.max(0, spotlight.top) }}
+          />
+          <div
+            aria-hidden="true"
+            onClick={onClose}
+            className="fixed z-[69] left-0 right-0 bottom-0"
+            style={{ top: spotlight.top + spotlight.height }}
+          />
+          <div
+            aria-hidden="true"
+            onClick={onClose}
+            className="fixed z-[69] left-0"
+            style={{
+              top: spotlight.top,
+              height: spotlight.height,
+              width: Math.max(0, spotlight.left),
+            }}
+          />
+          <div
+            aria-hidden="true"
+            onClick={onClose}
+            className="fixed z-[69] right-0"
+            style={{
+              top: spotlight.top,
+              height: spotlight.height,
+              left: spotlight.left + spotlight.width,
+            }}
+          />
+        </>
+      ) : (
+        <div
+          aria-hidden="true"
+          onClick={onClose}
+          className="fixed inset-0 z-[69]"
+        />
+      )}
+
+      {/* Máscara visual escurecida com recorte arredondado sobre o elemento em foco */}
+      <svg
+        aria-hidden="true"
+        className="fixed inset-0 z-[70] w-full h-full pointer-events-none"
+      >
+        <defs>
+          <mask id={maskId}>
+            <rect x="0" y="0" width="100%" height="100%" fill="white" />
+            {spotlight && (
+              <rect
+                x={spotlight.left}
+                y={spotlight.top}
+                width={spotlight.width}
+                height={spotlight.height}
+                rx={12}
+                ry={12}
+                fill="black"
+                className="aurum-tour-cutout"
+              />
+            )}
+          </mask>
+        </defs>
+        <rect
+          x="0"
+          y="0"
+          width="100%"
+          height="100%"
+          fill="rgba(10, 10, 14, 0.56)"
+          mask={`url(#${maskId})`}
+        />
+      </svg>
+
+      {/* Anel dourado destacando exatamente o bloco apresentado */}
+      {spotlight && (
+        <div
+          aria-hidden="true"
+          className="aurum-tour-ring fixed z-[71] pointer-events-none rounded-xl"
+          style={{
+            top: spotlight.top,
+            left: spotlight.left,
+            width: spotlight.width,
+            height: spotlight.height,
+          }}
+        />
+      )}
+
+      {/* Card didático flutuante (ou bottom-sheet no mobile) */}
+      <div
+        ref={cardRef}
+        role="dialog"
+        aria-modal="false"
+        aria-label={`Apresentação interativa: ${tour.screenName}`}
+        className="aurum-tour-card fixed z-[72] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[0_24px_60px_-14px_rgba(0,0,0,0.55)] overflow-hidden"
+        style={cardStyle}
+      >
+        {/* Barra fina de progresso no topo */}
+        <div className="h-1 w-full bg-[var(--bg-surface-elevated)]">
+          <div
+            className="h-full bg-[var(--accent-gold)] transition-[width] duration-200"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+
+        <div className="p-4 sm:p-5 space-y-3.5">
+          {/* Cabeçalho compacto: tela atual + contador + fechar */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] text-[11px] font-bold truncate">
+                <Compass className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{tour.screenName}</span>
+              </span>
+              <span className="text-[11px] font-semibold text-[var(--text-muted)] num shrink-0">
+                {safeIndex + 1} / {activeSteps.length}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar apresentação (Esc)"
+              className="aurum-btn w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-elevated)] cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Conteúdo direto e didático */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-gold)]">
+              {currentStep.kicker}
+            </div>
+            <h2 className="text-[15px] sm:text-base font-bold text-[var(--text-primary)] leading-snug">
+              {currentStep.title}
+            </h2>
+            <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
+              {currentStep.summary}
+            </p>
+          </div>
+
+          {/* Dica prática */}
+          <div className="flex items-start gap-2 rounded-xl bg-[var(--accent-gold-soft)]/70 border border-[var(--accent-gold)]/20 px-3 py-2.5 text-xs text-[var(--text-primary)] leading-relaxed">
+            <Lightbulb className="w-4 h-4 text-[var(--accent-gold)] shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold text-[var(--accent-gold)]">
+                Na prática:{' '}
+              </span>
+              <span className="text-[var(--text-secondary)]">
+                {currentStep.tip}
+              </span>
+            </div>
+          </div>
+
+          {currentStep.tryIt && (
+            <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+              <MousePointerClick className="w-3.5 h-3.5 text-[var(--accent-gold)] shrink-0" />
+              <span>{currentStep.tryIt}</span>
+            </div>
+          )}
+
+          {/* Indicador interativo de passos (clique para saltar) */}
+          {activeSteps.length > 1 && (
+            <div
+              className="flex items-center gap-1.5 pt-0.5"
+              role="tablist"
+              aria-label="Passos da apresentação"
+            >
+              {activeSteps.map((step, idx) => {
+                const isCurrent = idx === safeIndex;
+                return (
+                  <button
+                    key={step.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isCurrent}
+                    aria-label={`Ir para passo ${idx + 1}: ${step.title}`}
+                    title={`${idx + 1}. ${step.title}`}
+                    onClick={() => setStepIndex(idx)}
+                    className={`h-2 rounded-full transition-all duration-150 cursor-pointer ${
+                      isCurrent
+                        ? 'w-6 bg-[var(--accent-gold)]'
+                        : idx < safeIndex
+                          ? 'w-2 bg-[var(--accent-gold)]/55 hover:bg-[var(--accent-gold)]'
+                          : 'w-2 bg-[var(--border-strong)] hover:bg-[var(--text-muted)]'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          {/* Controles de navegação */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center gap-1.5">
+              {!isFirst ? (
+                <Button size="sm" variant="ghost" onClick={goPrev}>
+                  <ChevronLeft className="w-4 h-4" /> Anterior
+                </Button>
+              ) : (
+                <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                  <Kbd keys="ArrowLeft" />
+                  <Kbd keys="ArrowRight" />
+                  <span>navegar</span>
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 ml-auto">
+              {isLast && tour.nextTab && (
+                <Button size="sm" variant="outline" onClick={handleGoNextTab}>
+                  <span>{tour.nextTab.label}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Button>
+              )}
+
+              {isLast ? (
+                <Button size="sm" onClick={onClose}>
+                  <Check className="w-4 h-4" /> Concluir
+                </Button>
+              ) : (
+                <Button size="sm" onClick={goNext}>
+                  Próximo <ChevronRight className="w-4 h-4" />
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Atalho discreto no rodapé desktop */}
+          {!isMobile && !isFirst && (
+            <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] pt-0.5">
+              <span className="inline-flex items-center gap-1">
+                <Kbd keys="ArrowLeft" />
+                <Kbd keys="ArrowRight" />
+                <span>navegar</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Kbd keys="Escape" />
+                <span>sair</span>
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
