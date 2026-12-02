@@ -41,14 +41,16 @@ As **migrations do SQLite rodam automaticamente** na inicialização do containe
 Acesse no navegador: `http://localhost:3000` (por padrão o `docker-compose.yml` faz bind apenas em `127.0.0.1` via `BIND_HOST=127.0.0.1`, evitando expor a porta `3000` fora do host e contornar o firewall via NAT do Docker).
 No primeiro acesso, será exibida automaticamente a tela de **Configuração Inicial** para criar a conta administradora.
 
-### 3. Executando atrás de Reverse Proxy ou na Rede Local
+### 3. Executando atrás de Reverse Proxy, VPN ou na Rede Local
 
 Por padrão seguro, a aplicação sobe com `BIND_HOST=127.0.0.1` (somente loopback no host), `TRUST_PROXY=false` (ignora cabeçalhos `X-Forwarded-For` / `X-Forwarded-Proto` enviados por clientes diretos) e `COOKIE_SECURE=auto`:
 
-- **Nginx Proxy Manager / Caddy / Traefik / Cloudflare Tunnel:** Mantenha `BIND_HOST=127.0.0.1`, aponte o upstream para `http://127.0.0.1:3000` (ou `http://aurum-financas:3000` em uma rede Docker compartilhada sem publicar porta no host) e configure no `.env`:
+- **Nginx / Caddy / Traefik / Cloudflare Tunnel:** Mantenha `BIND_HOST=127.0.0.1`, aponte o upstream para `http://127.0.0.1:3000` (ou `http://aurum-financas:3000` em uma rede Docker compartilhada sem publicar porta no host) e configure no `.env`:
   - `TRUST_PROXY=127.0.0.1` (ou `loopback`, ou o IP/CIDR do proxy, ex.: `127.0.0.1,172.16.0.0/12`) para que o Fastify valide apenas o peer confiável e use o último valor de `X-Forwarded-Proto`.
   - `COOKIE_SECURE=true` (recomendado em HTTPS público) ou `auto`.
-- **Acesso direto em HTTP na rede local (sem reverse proxy):** Se quiser acessar via IP da LAN (ex.: `http://192.168.1.50:3000`), defina explicitamente `BIND_HOST=0.0.0.0`, mantenha `TRUST_PROXY=false` e `COOKIE_SECURE=auto` (ou `false`).
+- **Acesso direto em HTTP na rede local (sem reverse proxy):** Se quiser acessar via IP da LAN (ex.: `http://192.168.1.50:3000`), defina explicitamente `BIND_HOST=0.0.0.0`, mantenha `TRUST_PROXY=false` e `COOKIE_SECURE=false` (ou `auto`).
+
+> Para exemplos completos de configuração (Caddy, Nginx, Cloudflare Tunnel, Tailscale, execução nativa sem Docker, permissões UID `1001` no Linux e cron de backup), consulte o [**Guia de Auto-hospedagem (`docs/SELF_HOSTING.md`)**](docs/SELF_HOSTING.md).
 
 ---
 
