@@ -185,6 +185,7 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
       {
         id: 'wallet-cards-grid',
         selector: '[data-tour="wallet-cards-grid"]',
+        optional: true,
         kicker: 'Leitura direta',
         title: 'Fatura fechada vs. aberta em cada cartão',
         summary:
@@ -197,6 +198,7 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
   'wallet-faturas': {
     id: 'wallet-faturas',
     screenName: 'Carteira · Faturas',
+    nextTab: { label: 'Próxima aba: Dívidas', to: '/carteira?tab=compromissos' },
     subtitle: 'Confira os gastos do ciclo e pague a fatura sem dupla contagem.',
     steps: [
       {
@@ -212,12 +214,46 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
       {
         id: 'wallet-inv-detail',
         selector: '[data-tour="wallet-invoice-detail"]',
-        fallbackSelector: '[data-tour="wallet-faturas-section"]',
+        optional: true,
         kicker: 'Sem dupla contagem',
         title: 'Pague a fatura em 1 clique',
         summary:
           'Aqui ficam todas as compras à vista, parcelas e pagamentos daquele ciclo. O botão "Pagar fatura" já vem pré-preenchido com o valor em aberto.',
         tip: 'O pagamento debita sua conta bancária sem duplicar as despesas nos relatórios, pois cada compra já foi contabilizada.',
+      },
+    ],
+  },
+
+
+  'wallet-compromissos': {
+    id: 'wallet-compromissos',
+    screenName: 'Carteira · Dívidas',
+    subtitle: 'Acompanhe parcelas em aberto e registre quitações.',
+    steps: [
+      {
+        id: 'debt-summary',
+        selector: '[data-tour="debt-summary"]',
+        kicker: 'Visão geral',
+        title: 'Total em aberto',
+        summary: 'Veja quanto ainda falta pagar. O total reúne as parcelas pendentes de todos os compromissos.',
+        tip: 'Use Novo compromisso para cadastrar uma compra antiga e indicar as primeiras parcelas já pagas.',
+      },
+      {
+        id: 'debt-list',
+        selector: '[data-tour="debt-list"]',
+        kicker: 'Acompanhamento',
+        title: 'Em aberto e quitadas',
+        summary: 'Alterne entre os dois filtros para consultar os próximos vencimentos e o histórico de quitações.',
+        tip: 'Abra Ver cronograma para conferir cada parcela da dívida.',
+      },
+      {
+        id: 'debt-payment',
+        selector: '[data-tour="debt-payment"]',
+        optional: true,
+        kicker: 'Quitação',
+        title: 'Quitar parcelas juntas',
+        summary: 'Selecione as parcelas e confira o total e o impacto no saldo antes de confirmar.',
+        tip: 'Use a opção de pagamento já refletido no saldo para evitar um segundo desconto na conta.',
       },
     ],
   },
@@ -515,6 +551,7 @@ export function resolveScreenTour(
   if (cleanPath === '/carteira') {
     if (tab === 'cartoes') return SCREEN_TOURS['wallet-cartoes'];
     if (tab === 'faturas') return SCREEN_TOURS['wallet-faturas'];
+    if (tab === 'compromissos') return SCREEN_TOURS['wallet-compromissos'];
     return SCREEN_TOURS['wallet-contas'];
   }
 

@@ -1,3 +1,4 @@
+import { obligations } from "../db/schema.js";
 import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -171,6 +172,9 @@ export function registerDataRoutes(
     const user = requireAuth(request, reply);
     if (!user) return;
 
+    if (db.select({ id: obligations.id }).from(obligations).limit(1).get()) {
+      return reply.code(409).send({ error: "Use o backup SQLite (.db) para preservar dívidas e quitações." });
+    }
     const payload = exportJsonBackup(db);
     return reply
       .header('Content-Type', 'application/json; charset=utf-8')
@@ -202,6 +206,9 @@ export function registerDataRoutes(
       const admin = requireAdmin(request, reply);
       if (!admin) return;
 
+      if (db.select({ id: obligations.id }).from(obligations).limit(1).get()) {
+        return reply.code(409).send({ error: "Use a restauração SQLite (.db) para preservar dívidas e quitações." });
+      }
       const parsed = jsonBackupRestoreSchema.safeParse(request.body);
       if (!parsed.success) {
         return reply

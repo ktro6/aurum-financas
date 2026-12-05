@@ -11,6 +11,7 @@ describe('screen-tours - resolução contextual e posicionamento do card', () =>
     expect(resolveScreenTour('/carteira').id).toBe('wallet-contas');
     expect(resolveScreenTour('/carteira', '?tab=cartoes').id).toBe('wallet-cartoes');
     expect(resolveScreenTour('/carteira', '?tab=faturas').id).toBe('wallet-faturas');
+    expect(resolveScreenTour("/carteira", "?tab=compromissos").id).toBe("wallet-compromissos");
     expect(resolveScreenTour('/lancamentos').id).toBe('transactions-lancamentos');
     expect(resolveScreenTour('/lancamentos', '?tab=recorrencias').id).toBe(
       'transactions-recorrencias'

@@ -31,6 +31,7 @@ export function computeAccountBalanceCents(
 
   for (const tx of txList) {
     if (!includePending && tx.status !== 'paid') continue;
+    if (tx.type === 'debt_payment' && tx.status !== 'paid') continue;
 
     if (tx.type === 'income' && tx.accountId === accountId && !tx.creditCardId) {
       balance += tx.amountCents;
@@ -47,7 +48,7 @@ export function computeAccountBalanceCents(
       if (tx.destinationAccountId === accountId) {
         balance += tx.amountCents;
       }
-    } else if (tx.type === 'card_payment' && tx.accountId === accountId) {
+    } else if ((tx.type === 'card_payment' || tx.type === 'debt_payment') && tx.accountId === accountId) {
       balance -= tx.amountCents;
     }
   }

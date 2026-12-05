@@ -22,6 +22,20 @@
       "when": 1796004583952,
       "tag": "0002_absent_callisto",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796428648337,
+      "tag": "0003_obligations",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796431302946,
+      "tag": "0004_historical_settlements",
+      "breakpoints": true
     }
   ]
 }

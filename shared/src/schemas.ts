@@ -420,7 +420,7 @@ export const jsonBackupRestoreSchema = z.object({
         z.object({
           id: backupIdSchema,
           userId: backupIdSchema.optional(),
-          type: z.enum(['income', 'expense', 'transfer', 'card_payment']),
+          type: z.enum(['income', 'expense', 'transfer', 'card_payment', 'debt_payment']),
           description: z.string().trim().min(1).max(200),
           amountCents: z.number().int().positive(),
           date: isoDateSchema,

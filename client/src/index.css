@@ -344,3 +344,13 @@
     transform: none !important;
   }
 }
+
+@media (max-width: 639px) {
+  /* Give the final target room to scroll above the guide. */
+  body:has(.aurum-tour-card) #main-content::after {
+    content: '';
+    display: block;
+    height: 56dvh;
+    pointer-events: none;
+  }
+}

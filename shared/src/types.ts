@@ -10,7 +10,7 @@ export type AuvpBucketKey =
   | 'pleasures'
   | 'knowledge';
 export type EmergencyCostBasis = 'all' | 'fixed_costs';
-export type TransactionType = 'income' | 'expense' | 'transfer' | 'card_payment';
+export type TransactionType = 'income' | 'expense' | 'transfer' | 'card_payment' | 'debt_payment';
 export type TransactionStatus = 'paid' | 'pending';
 export type RecurringFrequency = 'weekly' | 'monthly' | 'yearly';
 export type GoalStatus = 'active' | 'completed' | 'archived';
@@ -39,6 +39,7 @@ export const FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
 };
 
 export const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
+  debt_payment: "Pagamento de compromisso",
   income: 'Receita',
   expense: 'Despesa',
   transfer: 'Transferência',

@@ -281,11 +281,13 @@ export function Modal({
   children,
   maxWidth = 'max-w-lg',
   purpose = 'form',
+  footer,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   subtitle?: React.ReactNode;
+  footer?: React.ReactNode;
   children: React.ReactNode;
   maxWidth?: string;
   purpose?: 'form' | 'info' | 'required';
@@ -314,9 +316,14 @@ export function Modal({
             hasDivider
           />
         </div>
-        <div className="p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 overflow-y-auto overscroll-contain">
+        <div className="p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 min-h-0 overflow-y-auto overscroll-contain">
           {children}
         </div>
+        {footer && (
+          <footer className="shrink-0 border-t border-[var(--border-subtle)] px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-3">
+            {footer}
+          </footer>
+        )}
       </div>
     </Dialog>
   );
