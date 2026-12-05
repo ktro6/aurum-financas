@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
   Calculator,
@@ -59,6 +59,8 @@ export function AppShell({
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const isDebtTab = pathname === '/carteira' && new URLSearchParams(search).get('tab') === 'compromissos';
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
 
@@ -370,7 +372,7 @@ export function AppShell({
           data-tour="global-quick-add"
           onClick={handleQuickAdd}
           aria-label="Novo lançamento rápido (atalho N)"
-          className="aurum-btn fixed z-40 right-4 sm:right-6 bottom-[calc(4.85rem+env(safe-area-inset-bottom))] md:bottom-7 w-14 h-14 rounded-full bg-[var(--accent-gold)] hover:bg-[var(--accent-gold-hover)] text-[var(--accent-gold-fg)] shadow-[0_12px_28px_-6px_rgba(0,0,0,0.6)] ring-2 ring-[var(--bg-canvas)] flex items-center justify-center cursor-pointer"
+          className={cn("aurum-btn fixed z-40 right-4 sm:right-6 bottom-[calc(4.85rem+env(safe-area-inset-bottom))] md:bottom-7 w-14 h-14 rounded-full bg-[var(--accent-gold)] hover:bg-[var(--accent-gold-hover)] text-[var(--accent-gold-fg)] shadow-[0_12px_28px_-6px_rgba(0,0,0,0.6)] ring-2 ring-[var(--bg-canvas)] items-center justify-center cursor-pointer", isDebtTab ? "hidden md:flex" : "flex")}
         >
           <Plus className="w-6 h-6 stroke-[2.6]" />
         </button>

@@ -67,8 +67,9 @@ export function exportTransactionsCsv(
 
   const lines = [header.join(';')];
   for (const tx of enriched) {
+    if (tx.type === 'debt_payment' && tx.status !== 'paid') continue;
     const signedCents =
-      tx.type === 'expense' ? -tx.amountCents : tx.amountCents;
+      (tx.type === 'expense' || tx.type === 'debt_payment') ? -tx.amountCents : tx.amountCents;
     const cols = [
       formatDateBR(tx.date),
       tx.competenceMonth,

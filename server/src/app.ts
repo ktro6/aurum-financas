@@ -10,6 +10,7 @@ import { runMigrations } from './db/migrate.js';
 import { resolveSessionUser } from './middleware/auth.js';
 import type { LoginRateLimiter } from './services/rate-limit.service.js';
 import { registerAccountRoutes } from './routes/accounts.routes.js';
+import { registerObligationRoutes } from './routes/obligations.routes.js';
 import { registerAuthRoutes } from './routes/auth.routes.js';
 import { registerBudgetRoutes } from './routes/budgets.routes.js';
 import { registerCardRoutes } from './routes/cards.routes.js';
@@ -114,6 +115,7 @@ export async function buildApp(
     loginRateLimiter: options?.loginRateLimiter,
   });
   registerAccountRoutes(app, dbCtx.db);
+  registerObligationRoutes(app, dbCtx.db);
   registerCardRoutes(app, dbCtx.db);
   registerCategoryRoutes(app, dbCtx.db);
   registerTransactionRoutes(app, dbCtx.db);

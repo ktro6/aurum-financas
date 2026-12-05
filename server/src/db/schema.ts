@@ -225,7 +225,7 @@ export const transactions = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     type: text('type', {
-      enum: ['income', 'expense', 'transfer', 'card_payment'],
+      enum: ['income', 'expense', 'transfer', 'card_payment', 'debt_payment'],
     }).notNull(),
     description: text('description').notNull(),
     amountCents: integer('amount_cents').notNull(),
@@ -349,3 +349,40 @@ export const goalContributions = sqliteTable(
   },
   (t) => [index('idx_goal_contrib_goal_date').on(t.goalId, t.date)]
 );
+
+export const obligations = sqliteTable('obligations', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id),
+  description: text('description').notNull(),
+  creditor: text('creditor').notNull(),
+  source: text('source').notNull(),
+  purchaseDate: text('purchase_date').notNull(),
+  createdAt: text('created_at').notNull(),
+}, (t) => [index('idx_obligations_user').on(t.userId)]);
+
+export const obligationInstallments = sqliteTable('obligation_installments', {
+  obligationId: text('obligation_id').notNull().references(() => obligations.id),
+  number: integer('number').notNull(),
+  amountCents: integer('amount_cents').notNull(),
+  dueDate: text('due_date').notNull(),
+  competenceMonth: text('competence_month').notNull(),
+  historicalPaid: integer('historical_paid', { mode: 'boolean' }).notNull(),
+}, (t) => [uniqueIndex('uq_obligation_installment').on(t.obligationId, t.number)]);
+
+export const obligationPayments = sqliteTable('obligation_payments', {
+  id: text('id').primaryKey(),
+  obligationId: text('obligation_id').notNull().references(() => obligations.id),
+  requestKey: text('request_key').notNull(),
+  requestPayload: text('request_payload').notNull(),
+  paidDate: text('paid_date').notNull(),
+  amountCents: integer('amount_cents').notNull(),
+  transactionId: text('transaction_id').references(() => transactions.id),
+  origin: text('origin', { enum: ['new', 'existing', 'historical'] }).notNull(),
+  reversedAt: text('reversed_at'),
+}, (t) => [uniqueIndex('uq_obligation_payment_request').on(t.obligationId, t.requestKey)]);
+
+export const obligationAllocations = sqliteTable('obligation_allocations', {
+  paymentId: text('payment_id').notNull().references(() => obligationPayments.id),
+  installmentNumber: integer('installment_number').notNull(),
+  amountCents: integer('amount_cents').notNull(),
+}, (t) => [uniqueIndex('uq_obligation_allocation').on(t.paymentId, t.installmentNumber)]);

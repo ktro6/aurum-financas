@@ -1,3 +1,4 @@
+import { ObligationsPanel } from "./ObligationsPanel";
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -52,8 +53,8 @@ import {
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
 
-type WalletTab = 'contas' | 'cartoes' | 'faturas';
-const VALID_WALLET_TABS: WalletTab[] = ['contas', 'cartoes', 'faturas'];
+type WalletTab = 'contas' | 'cartoes' | 'faturas' | 'compromissos';
+const VALID_WALLET_TABS: WalletTab[] = ['contas', 'cartoes', 'faturas', 'compromissos'];
 const ACCOUNT_ICON_CHOICES = [
   'wallet',
   'landmark',
@@ -517,20 +518,29 @@ export function WalletPage({
   const totalOpenInvoices = invoices.reduce((sum, i) => sum + i.openCents, 0);
   const selectedCardObj = cards.find((c) => c.id === selectedCardId) ?? null;
 
+  const navigation = (
+    <SubNavTabs
+      title="Carteira"
+      dataTour="wallet-tabs"
+      tabs={[
+        { id: 'contas', label: 'Contas' },
+        { id: 'cartoes', label: 'Cartões' },
+        { id: 'faturas', label: 'Faturas' },
+        { id: 'compromissos', label: 'Dívidas' },
+      ]}
+      active={tab}
+      onChange={setTab}
+      rightSlot={tab === 'compromissos' ? undefined : <MonthPicker month={month} onChange={handleMonthChange} />}
+    />
+  );
+
+  if (tab === 'compromissos') {
+    return <>{navigation}<ObligationsPanel accounts={accounts} onChanged={onDataChanged} /></>;
+  }
+
   return (
     <div>
-      <SubNavTabs
-        title="Carteira"
-        dataTour="wallet-tabs"
-        tabs={[
-          { id: 'contas', label: 'Contas' },
-          { id: 'cartoes', label: 'Cartões de Crédito' },
-          { id: 'faturas', label: 'Faturas' },
-        ]}
-        active={tab}
-        onChange={setTab}
-        rightSlot={<MonthPicker month={month} onChange={handleMonthChange} />}
-      />
+      {navigation}
 
       {/* Resumo rápido do topo — layout compacto 2 colunas no mobile */}
       <div

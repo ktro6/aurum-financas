@@ -19,6 +19,7 @@ import {
   transactions,
 } from '../db/schema.js';
 import { requireAuth } from '../middleware/auth.js';
+import { isObligationMovement } from './obligations.routes.js';
 import { resolveUpdatedTransactionBilling } from '../services/card.service.js';
 import { buildInstallmentTransactions } from '../services/installment.service.js';
 import {
@@ -215,12 +216,12 @@ export function registerTransactionRoutes(
     }
     if (
       q.type &&
-      ['income', 'expense', 'transfer', 'card_payment'].includes(q.type)
+      ['income', 'expense', 'transfer', 'card_payment', 'debt_payment'].includes(q.type)
     ) {
       conditions.push(
         eq(
           transactions.type,
-          q.type as 'income' | 'expense' | 'transfer' | 'card_payment'
+          q.type as 'income' | 'expense' | 'transfer' | 'card_payment' | 'debt_payment'
         )
       );
     }
@@ -251,7 +252,9 @@ export function registerTransactionRoutes(
             .orderBy(desc(transactions.date), desc(transactions.createdAt))
             .all();
 
-    let enriched = enrichTransactions(db, rows);
+    let enriched = enrichTransactions(db, rows).filter(
+      (tx) => tx.type !== 'debt_payment' || tx.status === 'paid',
+    );
 
     if (q.onlyInstallments === 'true') {
       enriched = enriched.filter((t) => Boolean(t.installmentGroupId));
@@ -413,6 +416,9 @@ export function registerTransactionRoutes(
         .from(transactions)
         .where(eq(transactions.id, request.params.id))
         .get();
+      if (existing && (existing.type === "debt_payment" || isObligationMovement(db, existing.id))) {
+        return reply.code(409).send({ error: "Gerencie esse pagamento em Dívidas e compromissos." });
+      }
       if (!existing) {
         return reply.code(404).send({ error: 'Lançamento não encontrado.' });
       }
@@ -519,6 +525,9 @@ export function registerTransactionRoutes(
         .from(transactions)
         .where(eq(transactions.id, request.params.id))
         .get();
+      if (existing && (existing.type === "debt_payment" || isObligationMovement(db, existing.id))) {
+        return reply.code(409).send({ error: "Gerencie esse pagamento em Dívidas e compromissos." });
+      }
       if (!existing) {
         return reply.code(404).send({ error: 'Lançamento não encontrado.' });
       }
@@ -557,6 +566,9 @@ export function registerTransactionRoutes(
         .from(transactions)
         .where(eq(transactions.id, request.params.id))
         .get();
+      if (existing && (existing.type === "debt_payment" || isObligationMovement(db, existing.id))) {
+        return reply.code(409).send({ error: "Gerencie esse pagamento em Dívidas e compromissos." });
+      }
       if (!existing) {
         return reply.code(404).send({ error: 'Lançamento não encontrado.' });
       }

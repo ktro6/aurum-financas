@@ -37,11 +37,11 @@ function findVisibleTarget(step: ScreenTourStep | undefined): HTMLElement | null
     (s): s is string => Boolean(s)
   );
   for (const selector of candidates) {
-    const el = document.querySelector<HTMLElement>(selector);
-    if (!el) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      return el;
+    for (const element of document.querySelectorAll<HTMLElement>(selector)) {
+      const rect = element.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility === 'visible') {
+        return element;
+      }
     }
   }
   return null;
@@ -50,31 +50,14 @@ function findVisibleTarget(step: ScreenTourStep | undefined): HTMLElement | null
 function clampSpotlightToViewport(
   raw: DOMRect,
   viewport: { width: number; height: number },
-  isMobile: boolean
-): SpotlightRect {
-  const pad = SPOTLIGHT_PAD;
-  const minTop = TOPBAR_HEIGHT - 4;
-  const maxBottom = isMobile ? viewport.height - 230 : viewport.height - 12;
-
-  const paddedTop = raw.top - pad;
-  const paddedLeft = raw.left - pad;
-  const paddedBottom = raw.bottom + pad;
-  const paddedRight = raw.right + pad;
-
-  const top = Math.max(minTop, Math.min(paddedTop, viewport.height - 40));
-  const left = Math.max(8, paddedLeft);
-  const right = Math.min(viewport.width - 8, paddedRight);
-  const bottom = Math.max(
-    top + 36,
-    Math.min(paddedBottom, Math.max(top + 64, maxBottom))
-  );
-
-  return {
-    top,
-    left,
-    width: Math.max(36, right - left),
-    height: Math.max(36, bottom - top),
-  };
+  bottomReserved: number
+): SpotlightRect | null {
+  const top = Math.max(TOPBAR_HEIGHT - 4, raw.top - SPOTLIGHT_PAD);
+  const bottom = Math.min(viewport.height - bottomReserved, raw.bottom + SPOTLIGHT_PAD);
+  const left = Math.max(8, raw.left - SPOTLIGHT_PAD);
+  const right = Math.min(viewport.width - 8, raw.right + SPOTLIGHT_PAD);
+  if (right <= left || bottom <= top) return null;
+  return { top, left, width: right - left, height: bottom - top };
 }
 
 export function ScreenTour({
@@ -104,7 +87,7 @@ export function ScreenTour({
 
   const cardRef = useRef<HTMLDivElement | null>(null);
   const prevPathRef = useRef(location.pathname);
-  const prevSearchRef = useRef(location.search);
+  const prevTourRef = useRef(tour.id);
 
   // Reavalia passos opcionais conforme o DOM atual da página
   const activeSteps = useMemo(() => {
@@ -130,26 +113,26 @@ export function ScreenTour({
     setStepIndex(0);
     setDomTick((t) => t + 1);
     prevPathRef.current = location.pathname;
-    prevSearchRef.current = location.search;
+    prevTourRef.current = tour.id;
   }, [open]);
 
   // Se o usuário mudar de rota principal, encerra o tour; se mudar de aba na mesma tela, reinicia na nova aba
   useEffect(() => {
     if (!open) {
       prevPathRef.current = location.pathname;
-      prevSearchRef.current = location.search;
+      prevTourRef.current = tour.id;
       return;
     }
 
     if (location.pathname !== prevPathRef.current) {
       prevPathRef.current = location.pathname;
-      prevSearchRef.current = location.search;
+      prevTourRef.current = tour.id;
       onClose();
       return;
     }
 
-    if (location.search !== prevSearchRef.current) {
-      prevSearchRef.current = location.search;
+    if (tour.id !== prevTourRef.current) {
+      prevTourRef.current = tour.id;
       setStepIndex(0);
       // Aguarda o ciclo de montagem da nova aba antes de medir os elementos [data-tour]
       const raf = window.requestAnimationFrame(() => {
@@ -163,7 +146,7 @@ export function ScreenTour({
         window.clearTimeout(timer);
       };
     }
-  }, [open, location.pathname, location.search, onClose]);
+  }, [open, location.pathname, tour.id, onClose]);
 
   // Mede o elemento destacado em tempo real
   const measureTarget = useCallback(() => {
@@ -192,9 +175,13 @@ export function ScreenTour({
     const clamped = clampSpotlightToViewport(
       raw,
       nextViewport,
-      nextViewport.width < 640
+      nextViewport.width < 640 ? cardSize.height + 24 : 12
     );
 
+    if (!clamped) {
+      setSpotlight(null);
+      return;
+    }
     setSpotlight((prev) => {
       if (
         prev &&
@@ -207,7 +194,7 @@ export function ScreenTour({
       }
       return clamped;
     });
-  }, [open, currentStep]);
+  }, [open, currentStep, cardSize.height]);
 
   // Auto-scroll suave até o alvo ao mudar de passo
   useEffect(() => {
@@ -227,7 +214,7 @@ export function ScreenTour({
     const rect = target.getBoundingClientRect();
     const vh = window.innerHeight;
     const mobile = window.innerWidth < 640;
-    const bottomSafe = mobile ? 270 : 96;
+    const bottomSafe = mobile ? cardSize.height + 24 : 96;
     const isOutOfView = rect.top < TOPBAR_HEIGHT + 8 || rect.bottom > vh - bottomSafe;
 
     if (isOutOfView) {
@@ -248,7 +235,28 @@ export function ScreenTour({
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [open, currentStep, safeIndex, domTick, measureTarget]);
+  }, [open, currentStep, safeIndex, domTick, measureTarget, cardSize.height]);
+
+  // Os dados de algumas abas montam os alvos após a abertura da apresentação.
+  useEffect(() => {
+    if (!open || typeof MutationObserver === 'undefined') return;
+    const main = document.getElementById('main-content');
+    if (!main) return;
+
+    let raf = 0;
+    const observer = new MutationObserver(() => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        setDomTick((tick) => tick + 1);
+      });
+    });
+    observer.observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open'] });
+    return () => {
+      observer.disconnect();
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [open]);
 
   // Observa scroll, resize e mudanças de tamanho do elemento alvo
   useEffect(() => {
@@ -276,7 +284,7 @@ export function ScreenTour({
       window.removeEventListener('resize', scheduleMeasure);
       resizeObserver?.disconnect();
     };
-  }, [open, currentStep, measureTarget]);
+  }, [open, currentStep, domTick, measureTarget]);
 
   // Mede o tamanho real do card para posicionamento sem cortes
   useLayoutEffect(() => {
@@ -371,18 +379,21 @@ export function ScreenTour({
           left: 12,
           right: 12,
           bottom: 'calc(12px + env(safe-area-inset-bottom))',
+          maxHeight: '56dvh',
         }
       : placement.mode === 'centered'
         ? {
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
+            inset: 0,
+            margin: 'auto',
+            height: 'fit-content',
+            maxHeight: 'calc(100dvh - 32px)',
             width: 'min(400px, calc(100vw - 32px))',
           }
         : {
             top: placement.top,
             left: placement.left,
             width: 'min(384px, calc(100vw - 32px))',
+            maxHeight: "calc(100dvh - 84px)",
           };
 
   return createPortal(
@@ -483,7 +494,7 @@ export function ScreenTour({
         role="dialog"
         aria-modal="false"
         aria-label={`Apresentação interativa: ${tour.screenName}`}
-        className="aurum-tour-card fixed z-[72] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[0_24px_60px_-14px_rgba(0,0,0,0.55)] overflow-hidden"
+        className="aurum-tour-card fixed z-[72] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[0_24px_60px_-14px_rgba(0,0,0,0.55)] overflow-y-auto overscroll-contain"
         style={cardStyle}
       >
         {/* Barra fina de progresso no topo */}
@@ -511,7 +522,7 @@ export function ScreenTour({
               type="button"
               onClick={onClose}
               aria-label="Fechar apresentação (Esc)"
-              className="aurum-btn w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-elevated)] cursor-pointer shrink-0"
+              className="aurum-btn w-10 h-10 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-elevated)] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -597,7 +608,7 @@ export function ScreenTour({
               )}
             </div>
 
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
               {isLast && tour.nextTab && (
                 <Button size="sm" variant="outline" onClick={handleGoNextTab}>
                   <span>{tour.nextTab.label}</span>
