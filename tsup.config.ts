@@ -3,7 +3,7 @@ import path from 'node:path';
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['server/src/index.ts'],
+  entry: ['server/src/index.ts', 'server/src/mcp-stdio.ts'],
   outDir: 'dist/server',
   format: ['esm'],
   platform: 'node',

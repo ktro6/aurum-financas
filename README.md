@@ -12,6 +12,7 @@ Aplicação web completa de organização financeira pessoal (PWA para celular e
 - **Categorias, Orçamento e Metas:** Categorias e subcategorias personalizáveis (com seed completo em pt-BR), tetos mensais com barras de progresso (verde/amarelo/laranja/vermelho) e metas/caixinhas com histórico de aportes.
 - **Dashboard & Previsão:** Cards consolidados, gráficos interativos (Recharts) e previsão de faturas dos próximos 6 meses somando parcelamentos e recorrências.
 - **Importação & Backup:** Importação de extratos `.csv` e `.ofx` com pré-visualização, mapeamento de colunas, detecção de duplicatas e opção de desfazer lote; exportação `.csv` e backup completo `.db` (via `VACUUM INTO`) ou `.json`.
+- **Servidor MCP Seguro (IA & Agentes):** Integração nativa via **Streamable HTTP (`/mcp`)** e **Stdio local** para conectar **Meta Muse**, **Muse Code**, **Claude**, **Cursor** e agentes próprios — com **OAuth 2.1 + PKCE**, tokens Bearer com escopos granulares (`mcp:read`, `mcp:write`, `mcp:delete`), tela de gestão em **Ferramentas → MCP & Agentes** e log de auditoria. Veja [`docs/MCP.md`](docs/MCP.md).
 
 ---
 

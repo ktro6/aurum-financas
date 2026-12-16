@@ -386,3 +386,115 @@ export const obligationAllocations = sqliteTable('obligation_allocations', {
   installmentNumber: integer('installment_number').notNull(),
   amountCents: integer('amount_cents').notNull(),
 }, (t) => [uniqueIndex('uq_obligation_allocation').on(t.paymentId, t.installmentNumber)]);
+
+// 13. MCP Personal Access Tokens (Bearer)
+export const mcpTokens = sqliteTable(
+  'mcp_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenPrefix: text('token_prefix').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    scopes: text('scopes').notNull(),
+    expiresAt: text('expires_at'),
+    lastUsedAt: text('last_used_at'),
+    lastUsedIp: text('last_used_ip'),
+    lastUsedAgent: text('last_used_agent'),
+    revokedAt: text('revoked_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [index('idx_mcp_tokens_user').on(t.userId)]
+);
+
+// 14. MCP OAuth 2.1 Clients (Dynamic Client Registration RFC 7591)
+export const mcpOauthClients = sqliteTable('mcp_oauth_clients', {
+  clientId: text('client_id').primaryKey(),
+  clientSecretHash: text('client_secret_hash'),
+  clientName: text('client_name').notNull(),
+  redirectUris: text('redirect_uris').notNull(),
+  grantTypes: text('grant_types').notNull(),
+  tokenEndpointAuthMethod: text('token_endpoint_auth_method')
+    .notNull()
+    .default('none'),
+  scope: text('scope').notNull(),
+  createdByIp: text('created_by_ip'),
+  createdAt: text('created_at').notNull(),
+});
+
+// 15. MCP OAuth 2.1 Authorization Codes (PKCE S256, single-use)
+export const mcpOauthCodes = sqliteTable(
+  'mcp_oauth_codes',
+  {
+    codeHash: text('code_hash').primaryKey(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => mcpOauthClients.clientId, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    redirectUri: text('redirect_uri').notNull(),
+    codeChallenge: text('code_challenge').notNull(),
+    codeChallengeMethod: text('code_challenge_method').notNull().default('S256'),
+    scopes: text('scopes').notNull(),
+    resource: text('resource'),
+    expiresAt: text('expires_at').notNull(),
+    usedAt: text('used_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [index('idx_mcp_oauth_codes_expires').on(t.expiresAt)]
+);
+
+// 16. MCP OAuth 2.1 Issued Access & Refresh Tokens (hashed, rotating)
+export const mcpOauthTokens = sqliteTable(
+  'mcp_oauth_tokens',
+  {
+    id: text('id').primaryKey(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => mcpOauthClients.clientId, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    accessTokenHash: text('access_token_hash').notNull().unique(),
+    refreshTokenHash: text('refresh_token_hash').unique(),
+    scopes: text('scopes').notNull(),
+    resource: text('resource'),
+    accessExpiresAt: text('access_expires_at').notNull(),
+    refreshExpiresAt: text('refresh_expires_at'),
+    lastUsedAt: text('last_used_at'),
+    lastUsedIp: text('last_used_ip'),
+    revokedAt: text('revoked_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [
+    index('idx_mcp_oauth_tokens_user').on(t.userId),
+    index('idx_mcp_oauth_tokens_client').on(t.clientId),
+  ]
+);
+
+// 17. MCP Audit Logs
+export const mcpAuditLogs = sqliteTable(
+  'mcp_audit_logs',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    tokenId: text('token_id'),
+    oauthClientId: text('oauth_client_id'),
+    actorLabel: text('actor_label').notNull(),
+    transport: text('transport', { enum: ['http', 'stdio'] }).notNull(),
+    method: text('method').notNull(),
+    toolName: text('tool_name'),
+    status: text('status', { enum: ['ok', 'denied', 'error'] }).notNull(),
+    summary: text('summary'),
+    ipAddress: text('ip_address'),
+    durationMs: integer('duration_ms').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [
+    index('idx_mcp_audit_created').on(t.createdAt),
+    index('idx_mcp_audit_user').on(t.userId),
+  ]
+);

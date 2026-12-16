@@ -18,8 +18,10 @@ import { registerCategoryRoutes } from './routes/categories.routes.js';
 import { registerDashboardRoutes } from './routes/dashboard.routes.js';
 import { registerDataRoutes } from './routes/data.routes.js';
 import { registerGoalRoutes } from './routes/goals.routes.js';
+import { registerMcpManagementRoutes } from './routes/mcp.routes.js';
 import { registerRecurringRoutes } from './routes/recurring.routes.js';
 import { registerTransactionRoutes } from './routes/transactions.routes.js';
+import { registerMcpHttpRoutes } from './mcp/http.routes.js';
 
 export interface BuildAppResult {
   app: FastifyInstance;
@@ -69,9 +71,16 @@ export async function buildApp(
     reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     reply.header('Cross-Origin-Opener-Policy', 'same-origin');
-    reply.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    if (!reply.hasHeader('Content-Security-Policy')) {
+      reply.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    }
 
-    if (request.url.startsWith('/api/') && !reply.hasHeader('Cache-Control')) {
+    if (
+      (request.url.startsWith('/api/') ||
+        request.url.startsWith('/mcp') ||
+        request.url.startsWith('/oauth/')) &&
+      !reply.hasHeader('Cache-Control')
+    ) {
       reply.header('Cache-Control', 'no-store');
     }
 
@@ -124,6 +133,10 @@ export async function buildApp(
   registerGoalRoutes(app, dbCtx.db);
   registerDashboardRoutes(app, dbCtx.db);
   registerDataRoutes(app, dbCtx.db, dbCtx.sqlite);
+  registerMcpManagementRoutes(app, dbCtx.db, config);
+  registerMcpHttpRoutes(app, dbCtx.db, config, {
+    loginRateLimiter: options?.loginRateLimiter,
+  });
 
   // Servir build estático do frontend (SPA/PWA) em produção
   const serveStatic = options?.serveStatic ?? true;
@@ -136,7 +149,12 @@ export async function buildApp(
       });
 
       app.setNotFoundHandler(async (request, reply) => {
-        if (request.url.startsWith('/api/')) {
+        if (
+          request.url.startsWith('/api/') ||
+          request.url === '/mcp' ||
+          request.url.startsWith('/oauth/') ||
+          request.url.startsWith('/.well-known/')
+        ) {
           return reply.code(404).send({ error: 'Endpoint não encontrado.' });
         }
         return reply.sendFile('index.html');

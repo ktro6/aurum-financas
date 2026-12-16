@@ -31,6 +31,9 @@ describe('screen-tours - resolução contextual e posicionamento do card', () =>
     expect(resolveScreenTour('/ferramentas', '?tab=usuarios').id).toBe(
       'settings-usuarios'
     );
+    expect(resolveScreenTour('/ferramentas', '?tab=mcp').id).toBe(
+      'settings-mcp'
+    );
     expect(resolveScreenTour('/rota-desconhecida').id).toBe('dashboard');
   });
 

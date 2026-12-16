@@ -41,9 +41,10 @@ import {
 } from '@/components/ui/primitives';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
+import { McpSettingsPanel } from '@/components/McpSettingsPanel';
 
-type SettingsTab = 'importar' | 'backup' | 'usuarios';
-const VALID_SETTINGS_TABS: SettingsTab[] = ['importar', 'backup', 'usuarios'];
+type SettingsTab = 'importar' | 'backup' | 'usuarios' | 'mcp';
+const VALID_SETTINGS_TABS: SettingsTab[] = ['importar', 'backup', 'usuarios', 'mcp'];
 
 interface PreviewRow {
   rowIndex: number;
@@ -489,6 +490,7 @@ export function SettingsPage({
           { id: 'importar', label: 'Importar CSV / OFX' },
           { id: 'backup', label: 'Backup & Exportação' },
           { id: 'usuarios', label: 'Conta & Família' },
+          { id: 'mcp', label: 'MCP & Agentes' },
         ]}
         active={tab}
         onChange={setTab}
@@ -1232,6 +1234,9 @@ export function SettingsPage({
           )}
         </div>
       )}
+
+      {/* ABA MCP & AGENTES */}
+      {tab === 'mcp' && <McpSettingsPanel />}
     </div>
   );
 }

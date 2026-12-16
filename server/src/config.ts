@@ -12,6 +12,44 @@ export interface AppConfig {
   trustProxy?: TrustProxyConfig;
   sessionTtlDays: number;
   nodeEnv: string;
+  mcpEnabled?: boolean;
+  mcpOauthEnabled?: boolean;
+  mcpPublicUrl?: string | null;
+  mcpAllowedOrigins?: string[];
+  mcpAllowedHosts?: string[];
+}
+
+export function parseCsvList(raw?: string): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+export function parseBoolFlag(raw: string | undefined, defaultValue: boolean): boolean {
+  if (raw === undefined || raw.trim() === '') return defaultValue;
+  const lower = raw.trim().toLowerCase();
+  if (lower === 'false' || lower === '0' || lower === 'no' || lower === 'off') {
+    return false;
+  }
+  if (lower === 'true' || lower === '1' || lower === 'yes' || lower === 'on') {
+    return true;
+  }
+  return defaultValue;
+}
+
+export function normalizePublicUrl(raw?: string): string | null {
+  if (!raw || !raw.trim()) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
 }
 
 export function parseTrustProxy(raw?: string): TrustProxyConfig {
@@ -94,6 +132,11 @@ export function loadConfig(): AppConfig {
 
   const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
   const sessionTtlDays = Math.max(1, Number(process.env.SESSION_TTL_DAYS || 30));
+  const mcpEnabled = parseBoolFlag(process.env.MCP_ENABLED, true);
+  const mcpOauthEnabled = parseBoolFlag(process.env.MCP_OAUTH_ENABLED, true);
+  const mcpPublicUrl = normalizePublicUrl(process.env.MCP_PUBLIC_URL);
+  const mcpAllowedOrigins = parseCsvList(process.env.MCP_ALLOWED_ORIGINS);
+  const mcpAllowedHosts = parseCsvList(process.env.MCP_ALLOWED_HOSTS);
 
   return {
     port: Number.isFinite(port) ? port : 3000,
@@ -104,5 +147,10 @@ export function loadConfig(): AppConfig {
     trustProxy,
     sessionTtlDays,
     nodeEnv,
+    mcpEnabled,
+    mcpOauthEnabled,
+    mcpPublicUrl,
+    mcpAllowedOrigins,
+    mcpAllowedHosts,
   };
 }

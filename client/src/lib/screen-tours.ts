@@ -519,6 +519,10 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
     id: 'settings-usuarios',
     screenName: 'Configurações · Conta & Família',
     subtitle: 'Gerencie sua senha e o acesso compartilhado da família.',
+    nextTab: {
+      label: 'Próxima aba: MCP & Agentes',
+      to: '/ferramentas?tab=mcp',
+    },
     steps: [
       {
         id: 'settings-users-grid',
@@ -528,6 +532,23 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
         summary:
           'Atualize sua senha quando precisar e, se tiver perfil administrador, adicione ou remova membros familiares compartilhando o mesmo livro financeiro.',
         tip: 'Cada pessoa entra com seu próprio e-mail e senha mantendo os dados sincronizados no mesmo espaço.',
+      },
+    ],
+  },
+
+  'settings-mcp': {
+    id: 'settings-mcp',
+    screenName: 'Configurações · MCP & Agentes',
+    subtitle: 'Conecte Meta Muse, Muse Code, Claude e outros agentes com segurança.',
+    steps: [
+      {
+        id: 'settings-mcp-panel',
+        selector: '[data-tour="settings-mcp-panel"]',
+        kicker: 'Integração IA segura',
+        title: 'Tokens com escopos, OAuth 2.1 e auditoria',
+        summary:
+          'Copie o endpoint Streamable HTTP, gere tokens com escopos mínimos (leitura, escrita ou exclusão), acompanhe clientes OAuth e revise o log de auditoria.',
+        tip: 'Comece com escopo mcp:read para testar seus agentes sem risco de alterar lançamentos.',
       },
     ],
   },
@@ -573,6 +594,7 @@ export function resolveScreenTour(
   if (cleanPath === '/ferramentas') {
     if (tab === 'backup') return SCREEN_TOURS['settings-backup'];
     if (tab === 'usuarios') return SCREEN_TOURS['settings-usuarios'];
+    if (tab === 'mcp') return SCREEN_TOURS['settings-mcp'];
     return SCREEN_TOURS['settings-importar'];
   }
 
