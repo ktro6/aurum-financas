@@ -555,3 +555,12 @@ export const updateAutoBackupConfigSchema = z.object({
   retentionCount: z.number().int().min(1).max(90).optional(),
   staleWarningDays: z.number().int().min(1).max(90).optional(),
 });
+
+export const resetFinancialDataSchema = z.object({
+  password: z.string().min(1, 'Informe sua senha de administrador').max(128),
+  confirmation: z.literal('LIMPAR DADOS', {
+    errorMap: () => ({
+      message: 'Digite exatamente LIMPAR DADOS para confirmar.',
+    }),
+  }),
+});

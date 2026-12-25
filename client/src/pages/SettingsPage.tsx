@@ -940,7 +940,7 @@ export function SettingsPage({
               </div>
             }
           >
-            <AutoBackupPanel />
+            <AutoBackupPanel onDataChanged={onDataChanged} />
           </Suspense>
 
           <div

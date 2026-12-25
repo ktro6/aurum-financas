@@ -355,4 +355,83 @@ test.describe.serial('Aurum Finanças — Fluxos principais de interface (E2E)',
     await expect(page.getByText(/Snapshot aurum-auto-.* gerado/i).first()).toBeVisible();
     await expect(page.getByText(/Backup em dia/i).first()).toBeVisible();
   });
+
+  test('7. Exclusão de compromisso após estorno e Reset completo com snapshot de segurança', async ({
+    page,
+  }) => {
+    await loginAsAdmin(page);
+
+    // Vai para Carteira -> Dívidas: compromisso com pagamento ativo tem Excluir bloqueado
+    await page.getByRole('link', { name: 'Carteira' }).click();
+    await clickSubTab(page, 'Dívidas');
+    await expect(
+      page.getByRole('heading', { name: 'Notebook Parcelado Ana' })
+    ).toBeVisible();
+
+    const deleteObligationBtn = page.getByRole('button', {
+      name: 'Excluir compromisso Notebook Parcelado Ana',
+    });
+    await expect(deleteObligationBtn).toBeDisabled();
+
+    // Estorna o pagamento ativo no histórico
+    await page.getByText('Histórico de quitações').click();
+    await page.getByRole('button', { name: 'Estornar' }).click();
+    const confirmReverse = page.getByRole('alertdialog', {
+      name: 'Estornar pagamento?',
+    });
+    await expect(confirmReverse).toBeVisible();
+    await confirmReverse.getByRole('button', { name: 'Estornar' }).click();
+
+    // Agora Excluir fica habilitado e remove o compromisso
+    await expect(deleteObligationBtn).toBeEnabled();
+    await deleteObligationBtn.click();
+    const confirmDelete = page.getByRole('alertdialog', {
+      name: /Excluir compromisso "Notebook Parcelado Ana"\?/i,
+    });
+    await expect(confirmDelete).toBeVisible();
+    await confirmDelete
+      .getByRole('button', { name: 'Excluir compromisso' })
+      .click();
+
+    await expect(page.getByText('Compromisso excluído.').first()).toBeVisible();
+    await expect(page.getByText('Nenhum compromisso em aberto.')).toBeVisible();
+
+    // Executa Reset completo na aba Backup & Exportação
+    await page.goto('/ferramentas?tab=backup');
+    await page
+      .getByRole('button', { name: /Limpar dados financeiros/i })
+      .click();
+
+    const resetDialog = page.getByRole('dialog', {
+      name: 'Limpar dados financeiros (Reset)',
+    });
+    await expect(resetDialog).toBeVisible();
+
+    // Senha errada bloqueia limpeza
+    await resetDialog.locator('#reset-confirmation').fill('LIMPAR DADOS');
+    await resetDialog.locator('#reset-password').fill('SenhaErrada!');
+    await resetDialog
+      .getByRole('button', { name: 'Confirmar limpeza total' })
+      .click();
+    await expect(resetDialog.getByText('Senha incorreta.')).toBeVisible();
+
+    // Senha correta gera snapshot de segurança e limpa os dados financeiros
+    await resetDialog.locator('#reset-password').fill(ADMIN_PASS);
+    await resetDialog
+      .getByRole('button', { name: 'Confirmar limpeza total' })
+      .click();
+
+    await expect(
+      page.getByText(/Dados financeiros limpos\. Snapshot de segurança salvo/i).first()
+    ).toBeVisible();
+
+    // Volta ao Dashboard: usuário continua logado, contas zeradas e pronto para recomeçar
+    await page.getByRole('link', { name: 'Home' }).click();
+    await expect(page.getByRole('heading', { name: 'Visão Geral' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', {
+        name: 'Adicione sua primeira conta para começar',
+      })
+    ).toBeVisible();
+  });
 });

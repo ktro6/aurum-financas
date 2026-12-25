@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
-import { desc, eq } from 'drizzle-orm';
+import { count, desc, eq, inArray } from 'drizzle-orm';
 import { formatCentsForInput, formatDateBR } from '@shared/formatters.js';
 import type { JsonBackupRestorePayload } from '@shared/schemas.js';
 import { TRANSACTION_TYPE_LABELS } from '@shared/types.js';
@@ -17,16 +17,29 @@ import {
   goalContributions,
   goals,
   importBatches,
+  obligationAllocations,
+  obligationInstallments,
+  obligationPayments,
+  obligations,
   recurringRules,
   recurringSkips,
   transactions,
   users,
 } from '../db/schema.js';
+import { seedDefaultCategories } from '../db/seed.js';
+import type { AppConfig } from '../config.js';
+import type { ResetFinancialDataResponse } from '@shared/types.js';
 import { enrichTransactions } from '../routes/transactions.routes.js';
+import {
+  AUVP_BUDGET_CONFIG_KEY,
+  EMERGENCY_FUND_CONFIG_KEY,
+} from './auvp.service.js';
 import { DUE_ALERTS_CONFIG_KEY, DUE_ALERTS_STATE_KEY } from './alerts.service.js';
 import {
   AUTO_BACKUP_CONFIG_KEY,
   AUTO_BACKUP_STATE_KEY,
+  resolveBackupDir,
+  runAutoBackupSnapshot,
 } from './auto-backup.service.js';
 
 const REDACTED_APP_SETTING_KEYS = new Set([
@@ -608,6 +621,83 @@ export function restoreJsonBackup(
     goalContributions: d.goalContributions.length,
     importBatches: d.importBatches.length,
     appSettings: d.appSettings.length,
+  };
+}
+
+/**
+ * Limpa todos os dados financeiros (contas, cartões, lançamentos, dívidas,
+ * recorrências, orçamentos, metas e categorias personalizadas), preservando
+ * usuários, sessões, integrações MCP, alertas e configuração de backup.
+ * Antes da limpeza, gera automaticamente um snapshot SQLite de segurança.
+ */
+export function resetFinancialData(
+  db: AppDatabase,
+  sqlite: Database.Database,
+  config: Pick<AppConfig, 'databasePath' | 'backupDir'>,
+  adminUserId: string
+): ResetFinancialDataResponse {
+  let safetySnapshot: ResetFinancialDataResponse['safetySnapshot'] = null;
+  if (resolveBackupDir(config)) {
+    const snapResult = runAutoBackupSnapshot(db, sqlite, config);
+    safetySnapshot = snapResult.snapshot;
+  }
+
+  const summary = db.transaction(
+    (tx) => {
+      const counts = {
+        accounts: tx.select({ total: count() }).from(accounts).get()?.total ?? 0,
+        creditCards:
+          tx.select({ total: count() }).from(creditCards).get()?.total ?? 0,
+        transactions:
+          tx.select({ total: count() }).from(transactions).get()?.total ?? 0,
+        obligations:
+          tx.select({ total: count() }).from(obligations).get()?.total ?? 0,
+        budgets: tx.select({ total: count() }).from(budgets).get()?.total ?? 0,
+        goals: tx.select({ total: count() }).from(goals).get()?.total ?? 0,
+        recurringRules:
+          tx.select({ total: count() }).from(recurringRules).get()?.total ?? 0,
+      };
+
+      // Ordem respeitando todas as chaves estrangeiras
+      tx.delete(obligationAllocations).run();
+      tx.delete(obligationPayments).run();
+      tx.delete(obligationInstallments).run();
+      tx.delete(obligations).run();
+      tx.delete(goalContributions).run();
+      tx.delete(goals).run();
+      tx.delete(budgets).run();
+      tx.delete(transactions).run();
+      tx.delete(importBatches).run();
+      tx.delete(recurringSkips).run();
+      tx.delete(recurringRules).run();
+      tx.delete(creditCards).run();
+      tx.delete(accounts).run();
+      tx.delete(categories).run();
+
+      // Reseta apenas configurações financeiras (AUVP / reserva), mantendo alertas e auto-backup
+      tx.delete(appSettings)
+        .where(
+          inArray(appSettings.key, [
+            AUVP_BUDGET_CONFIG_KEY,
+            EMERGENCY_FUND_CONFIG_KEY,
+          ])
+        )
+        .run();
+
+      seedDefaultCategories(tx as unknown as AppDatabase, adminUserId);
+      const categoriesSeeded =
+        tx.select({ total: count() }).from(categories).get()?.total ?? 0;
+
+      return { removed: counts, categoriesSeeded };
+    },
+    { behavior: 'immediate' }
+  );
+
+  return {
+    ok: true,
+    safetySnapshot,
+    removed: summary.removed,
+    categoriesSeeded: summary.categoriesSeeded,
   };
 }
 

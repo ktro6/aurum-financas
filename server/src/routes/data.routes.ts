@@ -6,11 +6,13 @@ import { getTodayISO } from '@shared/formatters.js';
 import {
   commitImportSchema,
   jsonBackupRestoreSchema,
+  resetFinancialDataSchema,
   updateAutoBackupConfigSchema,
 } from '@shared/schemas.js';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/index.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import { verifyCredentials } from '../services/auth.service.js';
 import {
   AutoBackupError,
   getAutoBackupStatus,
@@ -24,6 +26,7 @@ import {
   createSqliteBackupBuffer,
   exportJsonBackup,
   exportTransactionsCsv,
+  resetFinancialData,
   restoreJsonBackup,
 } from '../services/backup.service.js';
 import {
@@ -276,6 +279,44 @@ export function registerDataRoutes(
       } catch (err) {
         if (err instanceof AutoBackupError) {
           return reply.code(400).send({ error: err.message });
+        }
+        throw err;
+      }
+    }
+  );
+
+  app.post(
+    '/api/data/reset',
+    { bodyLimit: 4 * 1024 },
+    async (request, reply) => {
+      const admin = requireAdmin(request, reply);
+      if (!admin) return;
+
+      const parsed = resetFinancialDataSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Confirmação ou senha inválida para limpar dados.',
+        });
+      }
+
+      const verified = await verifyCredentials(
+        db,
+        admin.email,
+        parsed.data.password
+      );
+      if (!verified) {
+        return reply.code(401).send({ error: 'Senha incorreta.' });
+      }
+
+      try {
+        return resetFinancialData(db, sqlite, config, admin.id);
+      } catch (err) {
+        if (err instanceof AutoBackupError) {
+          return reply.code(500).send({
+            error: `Limpeza cancelada: falha ao criar snapshot de segurança (${err.message}).`,
+          });
         }
         throw err;
       }

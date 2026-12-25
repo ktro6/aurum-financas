@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { getTodayISO } from '@shared/formatters.js';
 import { buildObligationSchedule, obligationPaymentSchema, obligationSchema } from '@shared/obligations.js';
 import type { AppDatabase } from '../db/index.js';
@@ -153,4 +153,69 @@ export function registerObligationRoutes(app: FastifyInstance, db: AppDatabase) 
       return result;
     },
   );
+
+  app.delete<{ Params: { id: string } }>('/api/obligations/:id', (request, reply) => {
+    const user = requireAuth(request, reply);
+    if (!user) return;
+    try {
+      const deleted = db.transaction(
+        (tx) => {
+          const row = tx
+            .select()
+            .from(obligations)
+            .where(
+              and(
+                eq(obligations.id, request.params.id),
+                eq(obligations.userId, user.id)
+              )
+            )
+            .get();
+          if (!row) return false;
+
+          const activePayment = tx
+            .select({ id: obligationPayments.id })
+            .from(obligationPayments)
+            .where(and(eq(obligationPayments.obligationId, row.id), active))
+            .limit(1)
+            .get();
+          if (activePayment) {
+            throw new InvalidPayment(
+              'Estorne os pagamentos ativos antes de excluir este compromisso.'
+            );
+          }
+
+          const allPayments = tx
+            .select({ id: obligationPayments.id })
+            .from(obligationPayments)
+            .where(eq(obligationPayments.obligationId, row.id))
+            .all();
+          const paymentIds = allPayments.map((p) => p.id);
+          if (paymentIds.length > 0) {
+            tx.delete(obligationAllocations)
+              .where(inArray(obligationAllocations.paymentId, paymentIds))
+              .run();
+            tx.delete(obligationPayments)
+              .where(eq(obligationPayments.obligationId, row.id))
+              .run();
+          }
+          tx.delete(obligationInstallments)
+            .where(eq(obligationInstallments.obligationId, row.id))
+            .run();
+          tx.delete(obligations).where(eq(obligations.id, row.id)).run();
+          return true;
+        },
+        { behavior: 'immediate' }
+      );
+
+      if (!deleted) {
+        return reply.code(404).send({ error: 'Compromisso não encontrado.' });
+      }
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof InvalidPayment) {
+        return reply.code(409).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
 }

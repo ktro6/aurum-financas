@@ -255,4 +255,240 @@ describe('Operations — Version endpoint & Integrated Auto-Backup (VACUUM INTO)
     });
     expect(memberRun.statusCode).toBe(403);
   });
+
+  it('supports deleting obligations only without active payments and safely resets financial data with pre-reset snapshot', async () => {
+    const { config } = makeDiskConfig();
+    const res = await buildApp(config, { serveStatic: false, logger: false });
+    built.push(res);
+
+    const setup = await res.app.inject({
+      method: 'POST',
+      url: '/api/auth/setup',
+      payload: {
+        name: 'Admin Reset',
+        email: 'reset@aurum.local',
+        password: 'AdminPassword123!',
+      },
+    });
+    expect(setup.statusCode).toBe(201);
+    const adminCookie = cookieFrom(setup);
+
+    // Cria conta, transação e 2 compromissos
+    const accRes = await res.app.inject({
+      method: 'POST',
+      url: '/api/accounts',
+      headers: { cookie: adminCookie },
+      payload: {
+        name: 'Conta Reset',
+        type: 'checking',
+        initialBalanceCents: 200000,
+      },
+    });
+    expect(accRes.statusCode).toBe(201);
+    const accountId = accRes.json().account.id as string;
+
+    const obNoPayId = '11111111-1111-4111-8111-111111111111';
+    const obWithPayId = '22222222-2222-4222-8222-222222222222';
+    const today = new Date().toISOString().slice(0, 10);
+
+    expect(
+      (
+        await res.app.inject({
+          method: 'POST',
+          url: '/api/obligations',
+          headers: { cookie: adminCookie },
+          payload: {
+            id: obNoPayId,
+            description: 'Compromisso Errado',
+            creditor: 'João',
+            source: 'Cartão',
+            purchaseDate: today,
+            firstDueDate: today,
+            totalCents: 10000,
+            count: 1,
+            historicalCount: 0,
+          },
+        })
+      ).statusCode
+    ).toBe(200);
+
+    // Compromisso sem pagamentos pode ser excluído diretamente
+    const delDirect = await res.app.inject({
+      method: 'DELETE',
+      url: `/api/obligations/${obNoPayId}`,
+      headers: { cookie: adminCookie },
+    });
+    expect(delDirect.statusCode).toBe(200);
+
+    // Compromisso com pagamento ativo não pode ser excluído antes de estornar
+    expect(
+      (
+        await res.app.inject({
+          method: 'POST',
+          url: '/api/obligations',
+          headers: { cookie: adminCookie },
+          payload: {
+            id: obWithPayId,
+            description: 'Compromisso Pago',
+            creditor: 'Ana',
+            source: 'Cartão Ana',
+            purchaseDate: today,
+            firstDueDate: today,
+            totalCents: 30000,
+            count: 2,
+            historicalCount: 0,
+          },
+        })
+      ).statusCode
+    ).toBe(200);
+
+    const payRes = await res.app.inject({
+      method: 'POST',
+      url: `/api/obligations/${obWithPayId}/payments`,
+      headers: { cookie: adminCookie },
+      payload: {
+        requestKey: '33333333-3333-4333-8333-333333333333',
+        paidDate: today,
+        allocations: [{ number: 1, amountCents: 15000 }],
+        source: { kind: 'new', accountId },
+      },
+    });
+    expect(payRes.statusCode).toBe(200);
+    const paymentId = payRes.json().payments[0].id as string;
+
+    const delBlocked = await res.app.inject({
+      method: 'DELETE',
+      url: `/api/obligations/${obWithPayId}`,
+      headers: { cookie: adminCookie },
+    });
+    expect(delBlocked.statusCode).toBe(409);
+
+    // Estorna o pagamento e então exclui com sucesso
+    const revRes = await res.app.inject({
+      method: 'POST',
+      url: `/api/obligations/${obWithPayId}/payments/${paymentId}/reverse`,
+      headers: { cookie: adminCookie },
+    });
+    expect(revRes.statusCode).toBe(200);
+
+    const delAfterReverse = await res.app.inject({
+      method: 'DELETE',
+      url: `/api/obligations/${obWithPayId}`,
+      headers: { cookie: adminCookie },
+    });
+    expect(delAfterReverse.statusCode).toBe(200);
+
+    // Cria usuário member para validar permissão no reset
+    await res.app.inject({
+      method: 'POST',
+      url: '/api/auth/users',
+      headers: { cookie: adminCookie },
+      payload: {
+        name: 'Member',
+        email: 'member-reset@aurum.local',
+        password: 'MemberPassword123!',
+        role: 'member',
+      },
+    });
+    const memberLogin = await res.app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: 'member-reset@aurum.local',
+        password: 'MemberPassword123!',
+      },
+    });
+    const memberCookie = cookieFrom(memberLogin);
+
+    expect(
+      (
+        await res.app.inject({
+          method: 'POST',
+          url: '/api/data/reset',
+          headers: { cookie: memberCookie },
+          payload: {
+            confirmation: 'LIMPAR DADOS',
+            password: 'MemberPassword123!',
+          },
+        })
+      ).statusCode
+    ).toBe(403);
+
+    // Confirmação errada -> 400; senha errada -> 401
+    expect(
+      (
+        await res.app.inject({
+          method: 'POST',
+          url: '/api/data/reset',
+          headers: { cookie: adminCookie },
+          payload: {
+            confirmation: 'APAGAR',
+            password: 'AdminPassword123!',
+          },
+        })
+      ).statusCode
+    ).toBe(400);
+
+    expect(
+      (
+        await res.app.inject({
+          method: 'POST',
+          url: '/api/data/reset',
+          headers: { cookie: adminCookie },
+          payload: {
+            confirmation: 'LIMPAR DADOS',
+            password: 'WrongPassword!',
+          },
+        })
+      ).statusCode
+    ).toBe(401);
+
+    // Reset válido: cria snapshot de segurança antes de apagar e recria categorias padrão
+    const resetRes = await res.app.inject({
+      method: 'POST',
+      url: '/api/data/reset',
+      headers: { cookie: adminCookie },
+      payload: {
+        confirmation: 'LIMPAR DADOS',
+        password: 'AdminPassword123!',
+      },
+    });
+    expect(resetRes.statusCode).toBe(200);
+    const resetBody = resetRes.json();
+    expect(resetBody.ok).toBe(true);
+    expect(resetBody.safetySnapshot).toBeTruthy();
+    expect(resetBody.removed.accounts).toBe(1);
+    expect(resetBody.categoriesSeeded).toBeGreaterThan(10);
+
+    // Confirma que o snapshot de segurança pré-reset preservou a conta antiga
+    const snapPath = path.join(config.backupDir!, resetBody.safetySnapshot.filename);
+    const snapDb = new Database(snapPath, { readonly: true });
+    const oldAccCount = snapDb
+      .prepare('SELECT count(*) AS total FROM accounts')
+      .get() as { total: number };
+    expect(oldAccCount.total).toBe(1);
+    snapDb.close();
+
+    // Confirma que o banco atual está limpo, sessão ativa e categorias padrão presentes
+    const meRes = await res.app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { cookie: adminCookie },
+    });
+    expect(meRes.statusCode).toBe(200);
+
+    const accAfter = await res.app.inject({
+      method: 'GET',
+      url: '/api/accounts',
+      headers: { cookie: adminCookie },
+    });
+    expect(accAfter.json().accounts).toEqual([]);
+
+    const catAfter = await res.app.inject({
+      method: 'GET',
+      url: '/api/categories',
+      headers: { cookie: adminCookie },
+    });
+    expect(catAfter.json().categories.length).toBeGreaterThan(10);
+  });
 });

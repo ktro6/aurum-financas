@@ -1,5 +1,7 @@
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { useToast } from "@/components/ui/Toast";
 import { useEffect, useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { formatBRL, formatDateBR, getTodayISO } from '@shared/formatters';
 import { buildObligationSchedule, obligationSchema, type ObligationView } from '@shared/obligations';
 import type { AccountWithBalance } from '@shared/types';
@@ -26,6 +28,7 @@ export function ObligationsPanel({ accounts, onChanged }: {
   onChanged?: () => void;
 }) {
   const { confirm } = useConfirm();
+  const { notify } = useToast();
   const [items, setItems] = useState<ObligationView[] | null>(null);
   const [form, setForm] = useState(initialForm);
   const [error, setError] = useState('');
@@ -128,6 +131,7 @@ export function ObligationsPanel({ accounts, onChanged }: {
       )}
       {visibleItems.map((item) => {
         const next = item.installments.find((entry) => entry.openCents > 0);
+        const hasActivePayments = item.payments.some((payment) => !payment.reversedAt);
         return (
           <article className="aurum-surface grid min-w-0 gap-3 rounded-xl p-4 sm:p-5" key={item.id}>
             <header className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -135,7 +139,51 @@ export function ObligationsPanel({ accounts, onChanged }: {
                 <h3 className="break-words font-semibold">{item.description}</h3>
                 <p className="break-words text-sm text-[var(--text-secondary)]">{item.creditor} · {item.source}</p>
               </section>
-              <p className="break-words font-semibold sm:text-right">{next ? formatBRL(item.openCents) + ' em aberto' : 'Quitada'}</p>
+              <div className="flex items-center justify-between gap-2 sm:justify-end">
+                <p className="break-words font-semibold sm:text-right">{next ? formatBRL(item.openCents) + ' em aberto' : 'Quitada'}</p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy || hasActivePayments}
+                  aria-label={`Excluir compromisso ${item.description}`}
+                  tooltip={
+                    hasActivePayments
+                      ? 'Estorne os pagamentos ativos antes de excluir'
+                      : 'Excluir compromisso'
+                  }
+                  onClick={async () => {
+                    if (
+                      !(await confirm({
+                        title: `Excluir compromisso "${item.description}"?`,
+                        description:
+                          'O compromisso e seu cronograma de parcelas serão removidos permanentemente.',
+                        actionLabel: 'Excluir compromisso',
+                        variant: 'destructive',
+                      }))
+                    ) {
+                      return;
+                    }
+                    setBusy(true);
+                    setError('');
+                    try {
+                      await api.delete('/api/obligations/' + item.id);
+                      setItems((existing) =>
+                        existing
+                          ? existing.filter((entry) => entry.id !== item.id)
+                          : existing
+                      );
+                      notify('Compromisso excluído.');
+                      onChanged?.();
+                    } catch (failure) {
+                      setError((failure as Error).message);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Excluir
+                </Button>
+              </div>
             </header>
             {next && (
               <section data-tour="debt-payment" className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">

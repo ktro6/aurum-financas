@@ -1,22 +1,32 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Clock,
   Download,
   HardDrive,
   Play,
   RefreshCw,
   Server,
+  Trash2,
 } from 'lucide-react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Switch } from '@astryxdesign/core/Switch';
 import type {
   AutoBackupStatusResponse,
+  ResetFinancialDataResponse,
   SystemVersionInfo,
 } from '@shared/types';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { Button, Card, Label, Select } from '@/components/ui/primitives';
+import {
+  Button,
+  Card,
+  Input,
+  Label,
+  Modal,
+  Select,
+} from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
 
 function formatBytes(bytes: number | null): string {
@@ -47,7 +57,11 @@ function formatDaysAgo(days: number): string {
   return `há ${days} dias`;
 }
 
-export function AutoBackupPanel() {
+export function AutoBackupPanel({
+  onDataChanged,
+}: {
+  onDataChanged?: () => void;
+}) {
   const { user } = useAuth();
   const { notify } = useToast();
   const isAdmin = user?.role === 'admin';
@@ -57,6 +71,12 @@ export function AutoBackupPanel() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [runningNow, setRunningNow] = useState(false);
+
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetConfirmation, setResetConfirmation] = useState('');
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetting, setResetting] = useState(false);
 
   const [enabled, setEnabled] = useState(true);
   const [intervalHours, setIntervalHours] = useState(24);
@@ -145,6 +165,47 @@ export function AutoBackupPanel() {
       setRunningNow(false);
     }
   };
+
+  const openResetModal = () => {
+    setResetConfirmation('');
+    setResetPassword('');
+    setResetError(null);
+    setResetModalOpen(true);
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || resetting) return;
+    setResetError(null);
+    setResetting(true);
+    try {
+      const res = await api.post<ResetFinancialDataResponse>('/api/data/reset', {
+        confirmation: resetConfirmation.trim(),
+        password: resetPassword,
+      });
+      setResetModalOpen(false);
+      setResetConfirmation('');
+      setResetPassword('');
+      await loadData();
+      onDataChanged?.();
+      notify(
+        res.safetySnapshot
+          ? `Dados financeiros limpos. Snapshot de segurança salvo em ${res.safetySnapshot.filename}.`
+          : 'Dados financeiros limpos e categorias padrão recriadas.'
+      );
+    } catch (err) {
+      setResetError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível limpar os dados financeiros.'
+      );
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  const resetReady =
+    resetConfirmation.trim() === 'LIMPAR DADOS' && resetPassword.length > 0;
 
   return (
     <div className="space-y-5">
@@ -333,6 +394,103 @@ export function AutoBackupPanel() {
           </div>
         )}
       </Card>
+
+      {/* Zona de Perigo — Limpar dados financeiros (Reset) */}
+      {isAdmin && (
+        <Card className="space-y-4 border-[var(--accent-danger)]/35">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="font-bold text-base text-[var(--text-primary)] flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-[var(--accent-danger)]" />
+                Limpar dados financeiros (Reset)
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] mt-1">
+                Apaga contas, cartões, lançamentos, dívidas/compromissos, recorrências, orçamentos e metas, mantendo seu usuário, sessões e categorias padrão prontas para recomeçar.
+              </p>
+            </div>
+            <Button variant="danger" size="sm" onClick={openResetModal}>
+              <Trash2 className="w-3.5 h-3.5" /> Limpar dados financeiros...
+            </Button>
+          </div>
+
+          <Banner
+            status="warning"
+            title="Proteção automática antes do reset"
+            description="Antes de apagar qualquer registro, o Aurum gera automaticamente um snapshot SQLite (.db) na pasta de backups automáticos para permitir recuperação manual se necessário."
+          />
+        </Card>
+      )}
+
+      <Modal
+        open={resetModalOpen}
+        onClose={() => {
+          if (!resetting) setResetModalOpen(false);
+        }}
+        title="Limpar dados financeiros (Reset)"
+        subtitle="Esta ação remove todos os dados financeiros cadastrados e gera um snapshot .db automático antes da limpeza."
+      >
+        <form onSubmit={handleConfirmReset} className="space-y-4">
+          <Banner
+            status="error"
+            title="Ação destrutiva — exige confirmação e senha"
+            description="Contas, cartões, lançamentos, dívidas, recorrências, orçamentos e metas serão apagados. Seu login e as categorias padrão serão preservados."
+          />
+
+          <div>
+            <Label htmlFor="reset-confirmation">
+              Digite <strong className="text-[var(--text-primary)]">LIMPAR DADOS</strong> para confirmar
+            </Label>
+            <Input
+              id="reset-confirmation"
+              value={resetConfirmation}
+              onChange={(e) => setResetConfirmation(e.target.value)}
+              placeholder="LIMPAR DADOS"
+              autoComplete="off"
+              required
+            />
+          </div>
+
+          <div>
+            <Label htmlFor="reset-password">Senha de administrador</Label>
+            <Input
+              id="reset-password"
+              type="password"
+              value={resetPassword}
+              onChange={(e) => setResetPassword(e.target.value)}
+              placeholder="••••••••"
+              autoComplete="current-password"
+              required
+            />
+          </div>
+
+          {resetError && (
+            <Banner
+              status="error"
+              title="Não foi possível concluir a limpeza"
+              description={resetError}
+            />
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={resetting}
+              onClick={() => setResetModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              variant="danger"
+              isLoading={resetting}
+              disabled={!resetReady || resetting}
+            >
+              <Trash2 className="w-4 h-4" /> Confirmar limpeza total
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Identificação da versão / commit em execução */}
       {versionInfo && (

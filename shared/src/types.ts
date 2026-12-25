@@ -615,3 +615,18 @@ export interface AutoBackupStatusResponse {
   isStale: boolean;
   snapshots: AutoBackupSnapshotInfo[];
 }
+
+export interface ResetFinancialDataResponse {
+  ok: boolean;
+  safetySnapshot: AutoBackupSnapshotInfo | null;
+  removed: {
+    accounts: number;
+    creditCards: number;
+    transactions: number;
+    obligations: number;
+    budgets: number;
+    goals: number;
+    recurringRules: number;
+  };
+  categoriesSeeded: number;
+}
