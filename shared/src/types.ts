@@ -501,3 +501,117 @@ export interface DashboardData {
   auvpBudget: AuvpBudgetSummary;
   emergencyFund: EmergencyFundStatus;
 }
+
+export type DueAlertKind =
+  | 'invoice_closing'
+  | 'invoice_due'
+  | 'fixed_expense'
+  | 'obligation';
+
+export type DueAlertChannel = 'telegram' | 'discord' | 'webhook';
+
+export interface DueAlertItem {
+  id: string;
+  kind: DueAlertKind;
+  title: string;
+  subtitle: string;
+  eventDate: string;
+  daysUntil: number;
+  isOverdue: boolean;
+  amountCents: number;
+  actionPath: string;
+}
+
+export interface DueAlertsConfigView {
+  enabled: boolean;
+  daysAhead: number;
+  includeInvoiceClosing: boolean;
+  includeInvoiceDue: boolean;
+  includeFixedExpenses: boolean;
+  includeObligations: boolean;
+  inAppEnabled: boolean;
+  checkIntervalMinutes: number;
+  telegram: {
+    enabled: boolean;
+    chatId: string;
+    hasBotToken: boolean;
+  };
+  discord: {
+    enabled: boolean;
+    hasWebhookUrl: boolean;
+    webhookHint: string | null;
+  };
+  webhook: {
+    enabled: boolean;
+    url: string;
+    hasSecret: boolean;
+  };
+}
+
+export interface DueAlertsDeliveryLogEntry {
+  id: string;
+  channel: DueAlertChannel;
+  status: 'sent' | 'failed';
+  itemCount: number;
+  isTest: boolean;
+  error: string | null;
+  sentAt: string;
+}
+
+export interface DueAlertsActiveResponse {
+  generatedAt: string;
+  daysAhead: number;
+  inAppEnabled: boolean;
+  items: DueAlertItem[];
+  counts: {
+    total: number;
+    overdue: number;
+    invoiceClosing: number;
+    invoiceDue: number;
+    fixedExpense: number;
+    obligation: number;
+  };
+  lastAutoCheckAt: string | null;
+  recentDeliveries: DueAlertsDeliveryLogEntry[];
+}
+
+export interface SystemVersionInfo {
+  name: string;
+  version: string;
+  commit: string;
+  shortCommit: string;
+  branch: string;
+  builtAt: string | null;
+  startedAt: string;
+  uptimeSeconds: number;
+  nodeVersion: string;
+  environment: string;
+}
+
+export interface AutoBackupConfig {
+  enabled: boolean;
+  intervalHours: number;
+  retentionCount: number;
+  staleWarningDays: number;
+}
+
+export interface AutoBackupSnapshotInfo {
+  filename: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface AutoBackupStatusResponse {
+  config: AutoBackupConfig;
+  supported: boolean;
+  backupDir: string | null;
+  lastBackupAt: string | null;
+  lastBackupSource: 'auto' | 'manual_db' | 'manual_json' | null;
+  lastBackupFilename: string | null;
+  lastBackupSizeBytes: number | null;
+  lastError: string | null;
+  lastErrorAt: string | null;
+  daysSinceLastBackup: number | null;
+  isStale: boolean;
+  snapshots: AutoBackupSnapshotInfo[];
+}

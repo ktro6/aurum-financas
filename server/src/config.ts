@@ -7,6 +7,7 @@ export interface AppConfig {
   port: number;
   host: string;
   databasePath: string;
+  backupDir?: string | null;
   appSecret: string;
   cookieSecure: 'auto' | 'true' | 'false';
   trustProxy?: TrustProxyConfig;
@@ -110,6 +111,9 @@ export function loadConfig(): AppConfig {
   const databasePath = path.resolve(
     process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'aurum.db')
   );
+  const backupDir = process.env.BACKUP_DIR?.trim()
+    ? path.resolve(process.env.BACKUP_DIR.trim())
+    : null;
   const nodeEnv = process.env.NODE_ENV || 'development';
   const rawSecret = process.env.APP_SECRET?.trim();
 
@@ -142,6 +146,7 @@ export function loadConfig(): AppConfig {
     port: Number.isFinite(port) ? port : 3000,
     host,
     databasePath,
+    backupDir,
     appSecret,
     cookieSecure,
     trustProxy,

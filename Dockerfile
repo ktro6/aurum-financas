@@ -17,6 +17,11 @@ COPY shared ./shared
 COPY server ./server
 COPY client ./client
 
+ARG APP_COMMIT=unknown
+ARG GIT_BRANCH=main
+ENV APP_COMMIT=$APP_COMMIT
+ENV GIT_BRANCH=$GIT_BRANCH
+
 RUN npm run build
 
 # ==============================================================================

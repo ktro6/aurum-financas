@@ -3,7 +3,7 @@ import { Lock } from 'lucide-react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useAuth } from '@/lib/auth';
-import { AurumLogo } from '@/components/layout/AppShell';
+import { AurumLogo } from '@/components/layout/AurumLogo';
 import { Button, Card } from '@/components/ui/primitives';
 
 export function LoginPage() {

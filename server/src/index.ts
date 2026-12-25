@@ -1,8 +1,10 @@
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
+import { getSystemVersionInfo } from './services/version.service.js';
 
 async function main() {
   const config = loadConfig();
+  const versionInfo = getSystemVersionInfo(config.nodeEnv);
   const { app } = await buildApp(config, {
     serveStatic: true,
     logger: true,
@@ -19,7 +21,7 @@ async function main() {
 
   await app.listen({ port: config.port, host: config.host });
   app.log.info(
-    `Aurum Finanças rodando em http://${config.host}:${config.port} (SQLite: ${config.databasePath})`
+    `Aurum Finanças v${versionInfo.version} (commit ${versionInfo.shortCommit}, branch ${versionInfo.branch}${versionInfo.builtAt ? `, build ${versionInfo.builtAt}` : ''}) rodando em http://${config.host}:${config.port} (SQLite: ${config.databasePath})`
   );
 }
 

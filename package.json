@@ -16,6 +16,8 @@
     "db:generate": "drizzle-kit generate",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "npm run build:client && playwright test",
+    "test:e2e:ui": "npm run build:client && playwright test --ui",
     "typecheck": "tsc --noEmit",
     "astryx": "node node_modules/@astryxdesign/cli/clients/cli/bin/astryx.mjs"
   },
@@ -44,6 +46,7 @@
   },
   "devDependencies": {
     "@astryxdesign/cli": "^0.7.17",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.0.9",
     "@types/bcryptjs": "^2.4.6",
     "@types/better-sqlite3": "^7.6.13",

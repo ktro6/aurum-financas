@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
+  Bell,
   Calculator,
   ChevronDown,
   Compass,
@@ -26,18 +27,12 @@ import { useHotkeys } from '@astryxdesign/core/hooks';
 import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/components/ui/primitives';
+import { AurumLogo } from '@/components/layout/AurumLogo';
+import { DueAlertsBell } from '@/components/layout/DueAlertsBell';
 import { GlobalCommandPalette } from '@/components/layout/GlobalCommandPalette';
 import { ScreenTour } from '@/components/layout/ScreenTour';
 
-export function AurumLogo() {
-  return (
-    <div className="flex items-center select-none">
-      <span className="text-[15px] font-extrabold tracking-[0.24em] text-[var(--text-primary)]">
-        AURUM
-      </span>
-    </div>
-  );
-}
+export { AurumLogo };
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', hint: 'Visão Geral Financeira', icon: Home, end: true },
@@ -51,10 +46,12 @@ export function AppShell({
   children,
   onQuickAdd,
   isModalOpen = false,
+  refreshKey = 0,
 }: {
   children: React.ReactNode;
   onQuickAdd: () => void;
   isModalOpen?: boolean;
+  refreshKey?: number;
 }) {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -126,6 +123,13 @@ export function AppShell({
         icon: <Users className="w-4 h-4" />,
         onClick: () => navigate('/ferramentas?tab=usuarios'),
       },
+      {
+        id: 'alerts',
+        label: 'Alertas de Vencimento',
+        description: 'Lembretes, Telegram, Discord e Webhook',
+        icon: <Bell className="w-4 h-4" />,
+        onClick: () => navigate('/ferramentas?tab=alertas'),
+      },
       { type: 'divider' },
       {
         id: 'screen-tour',
@@ -183,6 +187,8 @@ export function AppShell({
         </NavLink>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
+          <DueAlertsBell refreshKey={refreshKey} />
+
           {/* Atalho de apresentação interativa e didática da tela atual (tecla ?) */}
           <Tooltip
             content={

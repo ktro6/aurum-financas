@@ -506,3 +506,52 @@ export const jsonBackupRestoreSchema = z.object({
 });
 
 export type JsonBackupRestorePayload = z.infer<typeof jsonBackupRestoreSchema>;
+
+export const updateDueAlertsConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  daysAhead: z.number().int().min(1).max(30).optional(),
+  includeInvoiceClosing: z.boolean().optional(),
+  includeInvoiceDue: z.boolean().optional(),
+  includeFixedExpenses: z.boolean().optional(),
+  includeObligations: z.boolean().optional(),
+  inAppEnabled: z.boolean().optional(),
+  checkIntervalMinutes: z.number().int().min(15).max(1440).optional(),
+  telegram: z
+    .object({
+      enabled: z.boolean(),
+      chatId: z.string().trim().max(100).default(''),
+      botToken: z.string().trim().max(200).optional(),
+      clearBotToken: z.boolean().optional(),
+    })
+    .optional(),
+  discord: z
+    .object({
+      enabled: z.boolean(),
+      webhookUrl: z.string().trim().max(500).optional(),
+      clearWebhookUrl: z.boolean().optional(),
+    })
+    .optional(),
+  webhook: z
+    .object({
+      enabled: z.boolean(),
+      url: z.string().trim().max(500).default(''),
+      secret: z.string().trim().max(200).optional(),
+      clearSecret: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+export const testDueAlertChannelSchema = z.object({
+  channel: z.enum(['telegram', 'discord', 'webhook']),
+});
+
+export const dispatchDueAlertsSchema = z.object({
+  force: z.boolean().optional().default(false),
+});
+
+export const updateAutoBackupConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  intervalHours: z.number().int().min(6).max(168).optional(),
+  retentionCount: z.number().int().min(1).max(90).optional(),
+  staleWarningDays: z.number().int().min(1).max(90).optional(),
+});

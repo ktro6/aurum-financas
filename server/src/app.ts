@@ -7,9 +7,10 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { AppConfig } from './config.js';
 import { createDatabase, type DbContext } from './db/index.js';
 import { runMigrations } from './db/migrate.js';
-import { resolveSessionUser } from './middleware/auth.js';
+import { requireAuth, resolveSessionUser } from './middleware/auth.js';
 import type { LoginRateLimiter } from './services/rate-limit.service.js';
 import { registerAccountRoutes } from './routes/accounts.routes.js';
+import { registerAlertRoutes } from './routes/alerts.routes.js';
 import { registerObligationRoutes } from './routes/obligations.routes.js';
 import { registerAuthRoutes } from './routes/auth.routes.js';
 import { registerBudgetRoutes } from './routes/budgets.routes.js';
@@ -22,6 +23,12 @@ import { registerMcpManagementRoutes } from './routes/mcp.routes.js';
 import { registerRecurringRoutes } from './routes/recurring.routes.js';
 import { registerTransactionRoutes } from './routes/transactions.routes.js';
 import { registerMcpHttpRoutes } from './mcp/http.routes.js';
+import {
+  maybeRunScheduledDueAlerts,
+  type FetchLike,
+} from './services/alerts.service.js';
+import { maybeRunScheduledBackup } from './services/auto-backup.service.js';
+import { getSystemVersionInfo } from './services/version.service.js';
 
 export interface BuildAppResult {
   app: FastifyInstance;
@@ -50,6 +57,7 @@ export async function buildApp(
     serveStatic?: boolean;
     logger?: boolean;
     loginRateLimiter?: LoginRateLimiter;
+    alertsFetch?: FetchLike;
   }
 ): Promise<BuildAppResult> {
   const dbCtx = createDatabase(config.databasePath);
@@ -119,11 +127,19 @@ export async function buildApp(
     timestamp: new Date().toISOString(),
   }));
 
+  // Versão e commit em execução (autenticado para evitar fingerprinting público)
+  app.get('/api/system/version', async (request, reply) => {
+    const user = requireAuth(request, reply);
+    if (!user) return;
+    return getSystemVersionInfo(config.nodeEnv);
+  });
+
   // Rotas de domínio
   registerAuthRoutes(app, dbCtx.db, config, {
     loginRateLimiter: options?.loginRateLimiter,
   });
   registerAccountRoutes(app, dbCtx.db);
+  registerAlertRoutes(app, dbCtx.db, { fetchImpl: options?.alertsFetch });
   registerObligationRoutes(app, dbCtx.db);
   registerCardRoutes(app, dbCtx.db);
   registerCategoryRoutes(app, dbCtx.db);
@@ -132,7 +148,7 @@ export async function buildApp(
   registerBudgetRoutes(app, dbCtx.db);
   registerGoalRoutes(app, dbCtx.db);
   registerDashboardRoutes(app, dbCtx.db);
-  registerDataRoutes(app, dbCtx.db, dbCtx.sqlite);
+  registerDataRoutes(app, dbCtx.db, dbCtx.sqlite, config);
   registerMcpManagementRoutes(app, dbCtx.db, config);
   registerMcpHttpRoutes(app, dbCtx.db, config, {
     loginRateLimiter: options?.loginRateLimiter,
@@ -162,7 +178,49 @@ export async function buildApp(
     }
   }
 
+  // Verificadores proativos em segundo plano (alertas + backup automático SQLite)
+  let alertsTimer: ReturnType<typeof setInterval> | null = null;
+  let backupTimer: ReturnType<typeof setInterval> | null = null;
+  let backupWarmupTimer: ReturnType<typeof setTimeout> | null = null;
+
+  if (config.nodeEnv !== 'test') {
+    alertsTimer = setInterval(() => {
+      maybeRunScheduledDueAlerts(dbCtx.db, options?.alertsFetch).catch((err) => {
+        app.log.warn({ err }, 'Falha na verificação automática de alertas de vencimento');
+      });
+    }, 5 * 60 * 1000);
+    alertsTimer.unref();
+
+    const runBackupTick = () => {
+      try {
+        const ran = maybeRunScheduledBackup(dbCtx.db, dbCtx.sqlite, config);
+        if (ran) {
+          app.log.info('Snapshot automático SQLite (VACUUM INTO) concluído com sucesso.');
+        }
+      } catch (err) {
+        app.log.warn({ err }, 'Falha ao executar backup automático SQLite');
+      }
+    };
+
+    backupWarmupTimer = setTimeout(runBackupTick, 30 * 1000);
+    backupWarmupTimer.unref();
+    backupTimer = setInterval(runBackupTick, 15 * 60 * 1000);
+    backupTimer.unref();
+  }
+
   app.addHook('onClose', async () => {
+    if (alertsTimer) {
+      clearInterval(alertsTimer);
+      alertsTimer = null;
+    }
+    if (backupWarmupTimer) {
+      clearTimeout(backupWarmupTimer);
+      backupWarmupTimer = null;
+    }
+    if (backupTimer) {
+      clearInterval(backupTimer);
+      backupTimer = null;
+    }
     dbCtx.sqlite.close();
   });
 

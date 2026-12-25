@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Check,
@@ -21,6 +21,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from '@astryxdesign/core/SegmentedControl';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
 import { formatBRL, formatDateBR } from '@shared/formatters';
 import type {
@@ -41,10 +42,30 @@ import {
 } from '@/components/ui/primitives';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
-import { McpSettingsPanel } from '@/components/McpSettingsPanel';
+const McpSettingsPanel = lazy(() =>
+  import('@/components/McpSettingsPanel').then((m) => ({
+    default: m.McpSettingsPanel,
+  }))
+);
+const DueAlertsSettingsPanel = lazy(() =>
+  import('@/components/DueAlertsSettingsPanel').then((m) => ({
+    default: m.DueAlertsSettingsPanel,
+  }))
+);
+const AutoBackupPanel = lazy(() =>
+  import('@/components/AutoBackupPanel').then((m) => ({
+    default: m.AutoBackupPanel,
+  }))
+);
 
-type SettingsTab = 'importar' | 'backup' | 'usuarios' | 'mcp';
-const VALID_SETTINGS_TABS: SettingsTab[] = ['importar', 'backup', 'usuarios', 'mcp'];
+type SettingsTab = 'importar' | 'backup' | 'usuarios' | 'alertas' | 'mcp';
+const VALID_SETTINGS_TABS: SettingsTab[] = [
+  'importar',
+  'backup',
+  'usuarios',
+  'alertas',
+  'mcp',
+];
 
 interface PreviewRow {
   rowIndex: number;
@@ -490,6 +511,7 @@ export function SettingsPage({
           { id: 'importar', label: 'Importar CSV / OFX' },
           { id: 'backup', label: 'Backup & Exportação' },
           { id: 'usuarios', label: 'Conta & Família' },
+          { id: 'alertas', label: 'Alertas' },
           { id: 'mcp', label: 'MCP & Agentes' },
         ]}
         active={tab}
@@ -911,6 +933,16 @@ export function SettingsPage({
       {/* ABA BACKUP & EXPORTAÇÃO */}
       {tab === 'backup' && (
         <div className="space-y-6">
+          <Suspense
+            fallback={
+              <div className="py-6 flex items-center justify-center">
+                <Spinner size="sm" label="Carregando status de backup..." />
+              </div>
+            }
+          >
+            <AutoBackupPanel />
+          </Suspense>
+
           <div
             data-tour="settings-backup-grid"
             className="grid grid-cols-1 md:grid-cols-3 gap-5"
@@ -1235,8 +1267,31 @@ export function SettingsPage({
         </div>
       )}
 
+      {/* ABA ALERTAS PROATIVOS */}
+      {tab === 'alertas' && (
+        <Suspense
+          fallback={
+            <div className="py-12 flex items-center justify-center">
+              <Spinner size="md" label="Carregando alertas..." />
+            </div>
+          }
+        >
+          <DueAlertsSettingsPanel onSaved={onDataChanged} />
+        </Suspense>
+      )}
+
       {/* ABA MCP & AGENTES */}
-      {tab === 'mcp' && <McpSettingsPanel />}
+      {tab === 'mcp' && (
+        <Suspense
+          fallback={
+            <div className="py-12 flex items-center justify-center">
+              <Spinner size="md" label="Carregando painel MCP..." />
+            </div>
+          }
+        >
+          <McpSettingsPanel />
+        </Suspense>
+      )}
     </div>
   );
 }

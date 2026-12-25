@@ -6,9 +6,19 @@ import { getTodayISO } from '@shared/formatters.js';
 import {
   commitImportSchema,
   jsonBackupRestoreSchema,
+  updateAutoBackupConfigSchema,
 } from '@shared/schemas.js';
+import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/index.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import {
+  AutoBackupError,
+  getAutoBackupStatus,
+  readAutoBackupSnapshotFile,
+  recordManualBackup,
+  runAutoBackupSnapshot,
+  saveAutoBackupConfig,
+} from '../services/auto-backup.service.js';
 import {
   BackupRestoreError,
   createSqliteBackupBuffer,
@@ -56,7 +66,8 @@ const csvMonthQuerySchema = z.object({
 export function registerDataRoutes(
   app: FastifyInstance,
   db: AppDatabase,
-  sqlite: Database.Database
+  sqlite: Database.Database,
+  config: AppConfig
 ): void {
   app.post(
     '/api/data/import/preview',
@@ -176,13 +187,13 @@ export function registerDataRoutes(
       return reply.code(409).send({ error: "Use o backup SQLite (.db) para preservar dívidas e quitações." });
     }
     const payload = exportJsonBackup(db);
+    const filename = `aurum-backup-${getTodayISO()}.json`;
+    const serialized = JSON.stringify(payload, null, 2);
+    recordManualBackup(db, 'manual_json', filename, Buffer.byteLength(serialized, 'utf8'));
     return reply
       .header('Content-Type', 'application/json; charset=utf-8')
-      .header(
-        'Content-Disposition',
-        `attachment; filename="aurum-backup-${getTodayISO()}.json"`
-      )
-      .send(JSON.stringify(payload, null, 2));
+      .header('Content-Disposition', `attachment; filename="${filename}"`)
+      .send(serialized);
   });
 
   app.get('/api/data/backup/db', async (request, reply) => {
@@ -190,14 +201,86 @@ export function registerDataRoutes(
     if (!admin) return;
 
     const buffer = createSqliteBackupBuffer(sqlite);
+    const filename = `aurum-backup-${getTodayISO()}.db`;
+    recordManualBackup(db, 'manual_db', filename, buffer.byteLength);
     return reply
       .header('Content-Type', 'application/octet-stream')
-      .header(
-        'Content-Disposition',
-        `attachment; filename="aurum-backup-${getTodayISO()}.db"`
-      )
+      .header('Content-Disposition', `attachment; filename="${filename}"`)
       .send(buffer);
   });
+
+  app.get('/api/data/backups/status', async (request, reply) => {
+    const user = requireAuth(request, reply);
+    if (!user) return;
+    return getAutoBackupStatus(db, config, {
+      includeSnapshots: user.role === 'admin',
+    });
+  });
+
+  app.put('/api/data/backups/config', async (request, reply) => {
+    const admin = requireAdmin(request, reply);
+    if (!admin) return;
+
+    const parsed = updateAutoBackupConfigSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error:
+          parsed.error.issues[0]?.message ||
+          'Configuração de backup automático inválida.',
+      });
+    }
+
+    saveAutoBackupConfig(db, parsed.data);
+    return getAutoBackupStatus(db, config, { includeSnapshots: true });
+  });
+
+  app.post('/api/data/backups/run', async (request, reply) => {
+    const admin = requireAdmin(request, reply);
+    if (!admin) return;
+
+    try {
+      const result = runAutoBackupSnapshot(db, sqlite, config);
+      const status = getAutoBackupStatus(db, config, {
+        includeSnapshots: true,
+      });
+      return { ok: true, ...result, status };
+    } catch (err) {
+      if (err instanceof AutoBackupError) {
+        return reply.code(400).send({ error: err.message });
+      }
+      throw err;
+    }
+  });
+
+  app.get<{ Params: { filename: string } }>(
+    '/api/data/backups/files/:filename',
+    async (request, reply) => {
+      const admin = requireAdmin(request, reply);
+      if (!admin) return;
+
+      try {
+        const buffer = readAutoBackupSnapshotFile(
+          config,
+          request.params.filename
+        );
+        if (!buffer) {
+          return reply.code(404).send({ error: 'Snapshot não encontrado.' });
+        }
+        return reply
+          .header('Content-Type', 'application/octet-stream')
+          .header(
+            'Content-Disposition',
+            `attachment; filename="${request.params.filename}"`
+          )
+          .send(buffer);
+      } catch (err) {
+        if (err instanceof AutoBackupError) {
+          return reply.code(400).send({ error: err.message });
+        }
+        throw err;
+      }
+    }
+  );
 
   app.post(
     '/api/data/restore/json',

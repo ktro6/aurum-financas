@@ -23,6 +23,18 @@ import {
   users,
 } from '../db/schema.js';
 import { enrichTransactions } from '../routes/transactions.routes.js';
+import { DUE_ALERTS_CONFIG_KEY, DUE_ALERTS_STATE_KEY } from './alerts.service.js';
+import {
+  AUTO_BACKUP_CONFIG_KEY,
+  AUTO_BACKUP_STATE_KEY,
+} from './auto-backup.service.js';
+
+const REDACTED_APP_SETTING_KEYS = new Set([
+  DUE_ALERTS_CONFIG_KEY,
+  DUE_ALERTS_STATE_KEY,
+  AUTO_BACKUP_CONFIG_KEY,
+  AUTO_BACKUP_STATE_KEY,
+]);
 
 function escapeCsvCell(value: string): string {
   if (value.includes(';') || value.includes('"') || value.includes('\n')) {
@@ -111,7 +123,11 @@ export function exportJsonBackup(db: AppDatabase) {
       goals: db.select().from(goals).all(),
       goalContributions: db.select().from(goalContributions).all(),
       importBatches: db.select().from(importBatches).all(),
-      appSettings: db.select().from(appSettings).all(),
+      appSettings: db
+        .select()
+        .from(appSettings)
+        .all()
+        .filter((s) => !REDACTED_APP_SETTING_KEYS.has(s.key)),
     },
   };
 }

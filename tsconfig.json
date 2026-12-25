@@ -18,5 +18,5 @@
       "@/*": ["client/src/*"]
     }
   },
-  "include": ["shared/src", "server/src", "server/tests", "client/src", "drizzle.config.ts", "vitest.config.ts"]
+  "include": ["shared/src", "server/src", "server/tests", "client/src", "e2e", "drizzle.config.ts", "vitest.config.ts", "playwright.config.ts"]
 }
