@@ -6,6 +6,58 @@ import type { AppDatabase } from '../db/index.js';
 import { categories } from '../db/schema.js';
 import { requireAuth } from '../middleware/auth.js';
 
+function validateCategoryParent(
+  db: AppDatabase,
+  params: {
+    parentId: string;
+    categoryType: 'income' | 'expense';
+    selfId?: string;
+  }
+): { status: number; error: string } | null {
+  if (params.selfId && params.parentId === params.selfId) {
+    return {
+      status: 400,
+      error: 'Uma categoria não pode ser pai dela mesma.',
+    };
+  }
+  const parent = db
+    .select()
+    .from(categories)
+    .where(eq(categories.id, params.parentId))
+    .get();
+  if (!parent) {
+    return { status: 404, error: 'Categoria pai não encontrada.' };
+  }
+  if (parent.parentId) {
+    return {
+      status: 400,
+      error: 'Subcategorias suportam apenas 1 nível de hierarquia.',
+    };
+  }
+  if (parent.type !== params.categoryType) {
+    return {
+      status: 400,
+      error: 'A subcategoria deve ter o mesmo tipo da categoria pai.',
+    };
+  }
+  if (params.selfId) {
+    const child = db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(eq(categories.parentId, params.selfId))
+      .limit(1)
+      .get();
+    if (child) {
+      return {
+        status: 400,
+        error:
+          'Categorias com subcategorias não podem se tornar subcategorias (máximo 1 nível).',
+      };
+    }
+  }
+  return null;
+}
+
 export function registerCategoryRoutes(
   app: FastifyInstance,
   db: AppDatabase
@@ -43,25 +95,12 @@ export function registerCategoryRoutes(
     }
 
     if (parsed.data.parentId) {
-      const parent = db
-        .select()
-        .from(categories)
-        .where(eq(categories.id, parsed.data.parentId))
-        .get();
-      if (!parent) {
-        return reply
-          .code(404)
-          .send({ error: 'Categoria pai não encontrada.' });
-      }
-      if (parent.parentId) {
-        return reply.code(400).send({
-          error: 'Subcategorias suportam apenas 1 nível de hierarquia.',
-        });
-      }
-      if (parent.type !== parsed.data.type) {
-        return reply.code(400).send({
-          error: 'A subcategoria deve ter o mesmo tipo da categoria pai.',
-        });
+      const parentErr = validateCategoryParent(db, {
+        parentId: parsed.data.parentId,
+        categoryType: parsed.data.type,
+      });
+      if (parentErr) {
+        return reply.code(parentErr.status).send({ error: parentErr.error });
       }
     }
 
@@ -114,6 +153,17 @@ export function registerCategoryRoutes(
         return reply
           .code(400)
           .send({ error: parsed.error.issues[0]?.message || 'Dados inválidos' });
+      }
+
+      if (parsed.data.parentId) {
+        const parentErr = validateCategoryParent(db, {
+          parentId: parsed.data.parentId,
+          categoryType: existing.type,
+          selfId: existing.id,
+        });
+        if (parentErr) {
+          return reply.code(parentErr.status).send({ error: parentErr.error });
+        }
       }
 
       db.update(categories)

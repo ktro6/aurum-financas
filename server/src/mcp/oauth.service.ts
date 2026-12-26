@@ -15,6 +15,7 @@ import {
 import {
   generateMcpRawToken,
   hashMcpSecret,
+  isMatchingResourceUrl,
   OAUTH_ACCESS_PREFIX,
   OAUTH_REFRESH_PREFIX,
   parseScopesJson,
@@ -241,7 +242,8 @@ export function validateAuthorizeRequest(
     scope?: string;
     state?: string;
     resource?: string;
-  }
+  },
+  options?: { expectedResource?: string }
 ): {
   client: ParsedOAuthClient;
   redirectUri: string;
@@ -299,6 +301,14 @@ export function validateAuthorizeRequest(
     typeof params.resource === 'string' && params.resource.trim()
       ? params.resource.trim().slice(0, 512)
       : null;
+  if (resource && options?.expectedResource) {
+    if (!isMatchingResourceUrl(resource, options.expectedResource)) {
+      throw new OAuthError(
+        'invalid_target',
+        'O parâmetro resource não corresponde a este servidor MCP.'
+      );
+    }
+  }
 
   return {
     client,

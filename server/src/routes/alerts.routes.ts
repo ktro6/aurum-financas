@@ -31,7 +31,11 @@ export function registerAlertRoutes(
   app.get('/api/alerts/config', async (request, reply) => {
     const user = requireAuth(request, reply);
     if (!user) return;
-    return { config: toDueAlertsConfigView(getStoredDueAlertsConfig(db)) };
+    return {
+      config: toDueAlertsConfigView(getStoredDueAlertsConfig(db), {
+        isAdmin: user.role === 'admin',
+      }),
+    };
   });
 
   app.put('/api/alerts/config', async (request, reply) => {

@@ -9,11 +9,14 @@ import {
   creditCards,
   goals,
   importBatches,
+  mcpOauthTokens,
+  mcpTokens,
   recurringRules,
   sessions,
   transactions,
   users,
 } from '../db/schema.js';
+import { isNull, and } from 'drizzle-orm';
 import { seedDefaultCategories } from '../db/seed.js';
 import type { AuthUser, UserRole } from '@shared/types.js';
 
@@ -241,12 +244,21 @@ export async function changeUserPassword(
   }
 
   const nextHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+  const nowIso = new Date().toISOString();
   db.transaction((tx) => {
     tx.update(users)
-      .set({ passwordHash: nextHash, updatedAt: new Date().toISOString() })
+      .set({ passwordHash: nextHash, updatedAt: nowIso })
       .where(eq(users.id, userId))
       .run();
     tx.delete(sessions).where(eq(sessions.userId, userId)).run();
+    tx.update(mcpTokens)
+      .set({ revokedAt: nowIso })
+      .where(and(eq(mcpTokens.userId, userId), isNull(mcpTokens.revokedAt)))
+      .run();
+    tx.update(mcpOauthTokens)
+      .set({ revokedAt: nowIso })
+      .where(and(eq(mcpOauthTokens.userId, userId), isNull(mcpOauthTokens.revokedAt)))
+      .run();
   });
 }
 

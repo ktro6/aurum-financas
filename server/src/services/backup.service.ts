@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
-import { count, desc, eq, inArray } from 'drizzle-orm';
+import { count, desc, eq, inArray, notInArray } from 'drizzle-orm';
 import { formatCentsForInput, formatDateBR } from '@shared/formatters.js';
 import type { JsonBackupRestorePayload } from '@shared/schemas.js';
 import { TRANSACTION_TYPE_LABELS } from '@shared/types.js';
@@ -49,11 +49,20 @@ const REDACTED_APP_SETTING_KEYS = new Set([
   AUTO_BACKUP_STATE_KEY,
 ]);
 
-function escapeCsvCell(value: string): string {
-  if (value.includes(';') || value.includes('"') || value.includes('\n')) {
-    return `"${value.replace(/"/g, '""')}"`;
+const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+
+function escapeCsvCell(value: string, options?: { isNumeric?: boolean }): string {
+  const neutralized =
+    !options?.isNumeric && FORMULA_PREFIX_RE.test(value) ? `'${value}` : value;
+  if (
+    neutralized.includes(';') ||
+    neutralized.includes('"') ||
+    neutralized.includes('\n') ||
+    neutralized.includes('\r')
+  ) {
+    return `"${neutralized.replace(/"/g, '""')}"`;
   }
-  return value;
+  return neutralized;
 }
 
 export function exportTransactionsCsv(
@@ -95,25 +104,32 @@ export function exportTransactionsCsv(
     if (tx.type === 'debt_payment' && tx.status !== 'paid') continue;
     const signedCents =
       (tx.type === 'expense' || tx.type === 'debt_payment') ? -tx.amountCents : tx.amountCents;
-    const cols = [
-      formatDateBR(tx.date),
-      tx.competenceMonth,
-      TRANSACTION_TYPE_LABELS[tx.type],
-      tx.description,
-      tx.parentCategoryName
-        ? `${tx.parentCategoryName} > ${tx.categoryName}`
-        : tx.categoryName || '',
-      tx.accountName || '',
-      tx.destinationAccountName || '',
-      tx.creditCardName || '',
-      tx.installmentNumber && tx.installmentTotal
-        ? `${tx.installmentNumber}/${tx.installmentTotal}`
-        : '',
-      tx.status === 'paid' ? 'Pago' : 'Pendente',
-      formatCentsForInput(signedCents),
-      tx.notes || '',
+    const cols: Array<{ value: string; isNumeric?: boolean }> = [
+      { value: formatDateBR(tx.date) },
+      { value: tx.competenceMonth },
+      { value: TRANSACTION_TYPE_LABELS[tx.type] },
+      { value: tx.description },
+      {
+        value: tx.parentCategoryName
+          ? `${tx.parentCategoryName} > ${tx.categoryName}`
+          : tx.categoryName || '',
+      },
+      { value: tx.accountName || '' },
+      { value: tx.destinationAccountName || '' },
+      { value: tx.creditCardName || '' },
+      {
+        value:
+          tx.installmentNumber && tx.installmentTotal
+            ? `${tx.installmentNumber}/${tx.installmentTotal}`
+            : '',
+      },
+      { value: tx.status === 'paid' ? 'Pago' : 'Pendente' },
+      { value: formatCentsForInput(signedCents), isNumeric: true },
+      { value: tx.notes || '' },
     ];
-    lines.push(cols.map(escapeCsvCell).join(';'));
+    lines.push(
+      cols.map((c) => escapeCsvCell(c.value, { isNumeric: c.isNumeric })).join(';')
+    );
   }
 
   // BOM UTF-8 para abrir com acentuação correta no Excel pt-BR
@@ -404,7 +420,9 @@ export function restoreJsonBackup(
     tx.delete(categories).run();
     tx.delete(creditCards).run();
     tx.delete(accounts).run();
-    tx.delete(appSettings).run();
+    tx.delete(appSettings)
+      .where(notInArray(appSettings.key, [...REDACTED_APP_SETTING_KEYS]))
+      .run();
 
     for (const acc of d.accounts) {
       tx.insert(accounts)
@@ -599,6 +617,7 @@ export function restoreJsonBackup(
     }
 
     for (const s of d.appSettings) {
+      if (REDACTED_APP_SETTING_KEYS.has(s.key)) continue;
       tx.insert(appSettings)
         .values({
           key: s.key,

@@ -219,7 +219,14 @@ export function revokeAllMcpAccessForUser(
   };
 }
 
-function normalizeResourceUrl(url: string): string {
+export function parseStrictScopes(rawList: string[]): McpScope[] {
+  const allowed = new Set<string>(MCP_SCOPES);
+  return Array.from(
+    new Set(rawList.filter((s): s is McpScope => allowed.has(s)))
+  );
+}
+
+export function normalizeResourceUrl(url: string): string {
   try {
     const parsed = new URL(url);
     parsed.hash = '';
@@ -227,6 +234,20 @@ function normalizeResourceUrl(url: string): string {
     return `${parsed.origin}${pathname}`;
   } catch {
     return url.trim().replace(/\/+$/, '');
+  }
+}
+
+export function isMatchingResourceUrl(
+  candidate: string,
+  expectedResource: string
+): boolean {
+  const bound = normalizeResourceUrl(candidate);
+  const expected = normalizeResourceUrl(expectedResource);
+  try {
+    const expectedOrigin = new URL(expected).origin;
+    return bound === expected || bound === `${expectedOrigin}/`;
+  } catch {
+    return bound === expected;
   }
 }
 
@@ -298,10 +319,7 @@ export function resolveBearerPrincipal(
 
     // RFC 8707 audience/resource enforcement when bound
     if (row.resource && meta?.expectedResource) {
-      const bound = normalizeResourceUrl(row.resource);
-      const expected = normalizeResourceUrl(meta.expectedResource);
-      const expectedOrigin = new URL(expected).origin;
-      if (bound !== expected && bound !== `${expectedOrigin}/`) {
+      if (!isMatchingResourceUrl(row.resource, meta.expectedResource)) {
         return null;
       }
     }
@@ -346,6 +364,7 @@ export function resolveBearerPrincipal(
 }
 
 const MAX_AUDIT_ROWS = 1000;
+const MAX_AUTH_DENIED_AUDIT_ROWS = 150;
 const AUDIT_RETENTION_DAYS = 90;
 
 export function recordMcpAudit(
@@ -391,15 +410,32 @@ export function recordMcpAudit(
     ).toISOString();
     db.delete(mcpAuditLogs).where(lt(mcpAuditLogs.createdAt, cutoff)).run();
 
-    const overflow = db
+    // Limita falhas de autenticação não autenticadas separadamente para impedir
+    // que um flood de Bearer inválido apague o histórico legítimo de tools/oauth
+    const authDeniedIds = db
+      .select({ id: mcpAuditLogs.id })
+      .from(mcpAuditLogs)
+      .where(and(eq(mcpAuditLogs.method, 'auth'), eq(mcpAuditLogs.status, 'denied')))
+      .orderBy(desc(mcpAuditLogs.createdAt))
+      .all()
+      .slice(MAX_AUTH_DENIED_AUDIT_ROWS)
+      .map((r) => r.id);
+    if (authDeniedIds.length > 0) {
+      db.delete(mcpAuditLogs)
+        .where(inArray(mcpAuditLogs.id, authDeniedIds))
+        .run();
+    }
+
+    const overflowIds = db
       .select({ id: mcpAuditLogs.id })
       .from(mcpAuditLogs)
       .orderBy(desc(mcpAuditLogs.createdAt))
-      .offset(MAX_AUDIT_ROWS)
-      .all();
-    if (overflow.length > 0) {
+      .all()
+      .slice(MAX_AUDIT_ROWS)
+      .map((r) => r.id);
+    if (overflowIds.length > 0) {
       db.delete(mcpAuditLogs)
-        .where(inArray(mcpAuditLogs.id, overflow.map((r) => r.id)))
+        .where(inArray(mcpAuditLogs.id, overflowIds))
         .run();
     }
   } catch {
@@ -457,19 +493,54 @@ export function resolvePublicOrigin(
   return `${proto}://${host}`;
 }
 
+function extractHostname(hostHeader: string): string {
+  const trimmed = hostHeader.trim().toLowerCase();
+  if (trimmed.startsWith('[')) {
+    const end = trimmed.indexOf(']');
+    return end >= 0 ? trimmed.slice(0, end + 1) : trimmed;
+  }
+  return trimmed.split(':')[0] || trimmed;
+}
+
 export function isHostAllowed(
   request: FastifyRequest,
   config: AppConfig
 ): boolean {
-  const allowedHosts = config.mcpAllowedHosts;
-  if (!allowedHosts || allowedHosts.length === 0) return true;
   const hostHeader = String(request.headers.host || '').trim().toLowerCase();
   if (!hostHeader) return false;
-  const hostnameOnly = hostHeader.split(':')[0];
-  return allowedHosts.some((entry) => {
-    const norm = entry.trim().toLowerCase();
-    return norm === hostHeader || norm === hostnameOnly;
-  });
+  const hostnameOnly = extractHostname(hostHeader);
+
+  const allowedHosts = config.mcpAllowedHosts;
+  if (allowedHosts && allowedHosts.length > 0) {
+    return allowedHosts.some((entry) => {
+      const norm = entry.trim().toLowerCase();
+      return norm === hostHeader || norm === hostnameOnly;
+    });
+  }
+
+  // Sem MCP_ALLOWED_HOSTS explícito: se MCP_PUBLIC_URL estiver definido,
+  // restringe ao host público configurado + loopback local (evita DNS rebinding e Host spoofing).
+  if (config.mcpPublicUrl) {
+    try {
+      const publicUrl = new URL(config.mcpPublicUrl);
+      const publicHost = publicUrl.host.toLowerCase();
+      const publicHostname = publicUrl.hostname.toLowerCase();
+      if (
+        hostHeader === publicHost ||
+        hostnameOnly === publicHostname ||
+        hostnameOnly === 'localhost' ||
+        hostnameOnly === '127.0.0.1' ||
+        hostnameOnly === '[::1]'
+      ) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 export function resolveCorsOrigin(

@@ -1,3 +1,5 @@
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import { eq } from 'drizzle-orm';
 import type {
   DueAlertsConfigView,
@@ -203,9 +205,21 @@ function maskDiscordWebhookUrl(url: string): string | null {
   }
 }
 
+function maskGenericWebhookUrl(url: string): string {
+  if (!url) return '';
+  try {
+    const parsed = new URL(url);
+    return `${parsed.origin}/••••`;
+  } catch {
+    return '';
+  }
+}
+
 export function toDueAlertsConfigView(
-  config: StoredDueAlertsConfig
+  config: StoredDueAlertsConfig,
+  options?: { isAdmin?: boolean }
 ): DueAlertsConfigView {
+  const isAdmin = options?.isAdmin ?? true;
   return {
     enabled: config.enabled,
     daysAhead: config.daysAhead,
@@ -217,7 +231,7 @@ export function toDueAlertsConfigView(
     checkIntervalMinutes: config.checkIntervalMinutes,
     telegram: {
       enabled: config.telegram.enabled,
-      chatId: config.telegram.chatId,
+      chatId: isAdmin ? config.telegram.chatId : '',
       hasBotToken: Boolean(config.telegram.botToken),
     },
     discord: {
@@ -227,7 +241,7 @@ export function toDueAlertsConfigView(
     },
     webhook: {
       enabled: config.webhook.enabled,
-      url: config.webhook.url,
+      url: isAdmin ? config.webhook.url : maskGenericWebhookUrl(config.webhook.url),
       hasSecret: Boolean(config.webhook.secret),
     },
   };
@@ -267,6 +281,104 @@ export function validateDiscordWebhookUrl(rawUrl: string): string {
   return trimmed;
 }
 
+const BLOCKED_METADATA_HOSTS = new Set([
+  'metadata.google.internal',
+  'metadata.goog',
+  'metadata.aws.internal',
+]);
+
+function expandIpv6Groups(rawIp: string): number[] | null {
+  const lower = rawIp.toLowerCase().split('%')[0];
+  if (!lower.includes(':')) return null;
+
+  // Handle dotted-quad tail like ::ffff:169.254.169.254
+  let working = lower;
+  const lastColon = working.lastIndexOf(':');
+  const tail = working.slice(lastColon + 1);
+  if (tail.includes('.') && net.isIPv4(tail)) {
+    const octets = tail.split('.').map(Number);
+    const high = ((octets[0] << 8) | octets[1]).toString(16);
+    const low = ((octets[2] << 8) | octets[3]).toString(16);
+    working = `${working.slice(0, lastColon + 1)}${high}:${low}`;
+  }
+
+  const parts = working.split('::');
+  if (parts.length > 2) return null;
+  const left = parts[0] ? parts[0].split(':').filter(Boolean) : [];
+  const right = parts[1] ? parts[1].split(':').filter(Boolean) : [];
+  const missing = 8 - left.length - right.length;
+  if (parts.length === 1 && left.length !== 8) return null;
+  if (parts.length === 2 && missing < 0) return null;
+  const full =
+    parts.length === 2
+      ? [...left, ...Array<string>(missing).fill('0'), ...right]
+      : left;
+  if (full.length !== 8) return null;
+  const groups = full.map((g) => Number.parseInt(g, 16));
+  if (groups.some((n) => !Number.isInteger(n) || n < 0 || n > 0xffff)) return null;
+  return groups;
+}
+
+function isBlockedIpv4(ip: string): boolean {
+  const octets = ip.split('.').map(Number);
+  if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = octets;
+  // Unspecified 0.0.0.0/8
+  if (a === 0) return true;
+  // Link-local & cloud metadata (AWS/GCP/Azure 169.254.169.254, ECS 169.254.170.2)
+  if (a === 169 && b === 254) return true;
+  return false;
+}
+
+export function isBlockedWebhookIp(rawIp: string): boolean {
+  const cleaned = rawIp.trim().replace(/^\[|\]$/g, '');
+  if (net.isIPv4(cleaned)) {
+    return isBlockedIpv4(cleaned);
+  }
+  const groups = expandIpv6Groups(cleaned);
+  if (!groups) return false;
+
+  // Unspecified ::/128
+  if (groups.every((g) => g === 0)) return true;
+
+  // IPv4-mapped IPv6 ::ffff:0:0/96 (also catches ::ffff:a9fe:a9fe from WHATWG URL)
+  if (
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0xffff
+  ) {
+    const a = (groups[6] >> 8) & 0xff;
+    const b = groups[6] & 0xff;
+    const c = (groups[7] >> 8) & 0xff;
+    const d = groups[7] & 0xff;
+    return isBlockedIpv4(`${a}.${b}.${c}.${d}`);
+  }
+
+  // Link-local fe80::/10
+  if ((groups[0] & 0xffc0) === 0xfe80) return true;
+
+  // AWS EC2 IPv6 Instance Metadata fd00:ec2::254
+  if (
+    groups[0] === 0xfd00 &&
+    groups[1] === 0x0ec2 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0 &&
+    groups[6] === 0 &&
+    groups[7] === 0x0254
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export function validateGenericWebhookUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   let parsed: URL;
@@ -286,20 +398,49 @@ export function validateGenericWebhookUrl(rawUrl: string): string {
     );
   }
   const host = parsed.hostname.toLowerCase();
-  if (
-    host === '169.254.169.254' ||
-    host === '169.254.170.2' ||
-    host === 'metadata.google.internal' ||
-    host === 'metadata.goog' ||
-    host.startsWith('169.254.') ||
-    host.startsWith('[fe80:') ||
-    host === '[fd00:ec2::254]'
-  ) {
+  if (BLOCKED_METADATA_HOSTS.has(host) || isBlockedWebhookIp(host)) {
     throw new DueAlertConfigError(
       'Endereço de metadata/link-local bloqueado por segurança.'
     );
   }
   return trimmed;
+}
+
+export async function resolveValidatedWebhookAddress(rawUrl: string): Promise<{
+  url: URL;
+  address: string;
+  family: 4 | 6;
+}> {
+  const validated = validateGenericWebhookUrl(rawUrl);
+  const parsed = new URL(validated);
+  const hostLiteral = parsed.hostname.replace(/^\[|\]$/g, '');
+  const literalFamily = net.isIP(hostLiteral);
+  if (literalFamily === 4 || literalFamily === 6) {
+    if (isBlockedWebhookIp(hostLiteral)) {
+      throw new DueAlertConfigError(
+        'Endereço de metadata/link-local bloqueado por segurança.'
+      );
+    }
+    return { url: parsed, address: hostLiteral, family: literalFamily };
+  }
+
+  const results = await dns.lookup(hostLiteral, { all: true, verbatim: true });
+  if (!results.length) {
+    throw new DueAlertConfigError('Não foi possível resolver o host do webhook.');
+  }
+  for (const entry of results) {
+    if (isBlockedWebhookIp(entry.address)) {
+      throw new DueAlertConfigError(
+        'O host do webhook resolve para um endereço de metadata/link-local bloqueado.'
+      );
+    }
+  }
+  const chosen = results[0];
+  return {
+    url: parsed,
+    address: chosen.address,
+    family: chosen.family === 6 ? 6 : 4,
+  };
 }
 
 export function validateTelegramCredentials(

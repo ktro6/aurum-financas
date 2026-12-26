@@ -31,7 +31,7 @@ import {
 } from './oauth.service.js';
 import {
   isHostAllowed,
-  parseScopeString,
+  parseStrictScopes,
   recordMcpAudit,
   resolveBearerPrincipal,
   resolveCorsOrigin,
@@ -353,6 +353,9 @@ export function registerMcpHttpRoutes(
     if (!mcpEnabled) {
       return reply.code(404).send({ error: 'MCP desabilitado nesta instância.' });
     }
+    if (!isHostAllowed(request, config)) {
+      return reply.code(403).send({ error: 'Host não permitido pela política MCP.' });
+    }
     applyMcpCorsHeaders(request, reply, config, 'GET, OPTIONS');
     const origin = resolvePublicOrigin(request, config);
     return reply
@@ -380,6 +383,9 @@ export function registerMcpHttpRoutes(
   app.get('/.well-known/oauth-authorization-server', async (request, reply) => {
     if (!mcpEnabled || !oauthEnabled) {
       return reply.code(404).send({ error: 'OAuth MCP desabilitado nesta instância.' });
+    }
+    if (!isHostAllowed(request, config)) {
+      return reply.code(403).send({ error: 'Host não permitido pela política MCP.' });
     }
     applyMcpCorsHeaders(request, reply, config, 'GET, OPTIONS');
     const origin = resolvePublicOrigin(request, config);
@@ -457,6 +463,12 @@ export function registerMcpHttpRoutes(
             error_description: 'OAuth MCP desabilitado nesta instância.',
           });
         }
+        if (!isHostAllowed(request, config)) {
+          return reply.code(403).send({
+            error: 'invalid_request',
+            error_description: 'Host não permitido pela política MCP.',
+          });
+        }
         applyMcpCorsHeaders(request, reply, config, 'POST, OPTIONS');
 
         const limit = oauthRegisterLimiter.consume(request.ip);
@@ -528,7 +540,16 @@ export function registerMcpHttpRoutes(
       }
 
       try {
-        const validated = validateAuthorizeRequest(db, request.query);
+        if (!isHostAllowed(request, config)) {
+          return reply
+            .code(403)
+            .type('text/html; charset=utf-8')
+            .send(renderOAuthErrorHtml('Host não permitido', 'Host não permitido pela política MCP.'));
+        }
+        const origin = resolvePublicOrigin(request, config);
+        const validated = validateAuthorizeRequest(db, request.query, {
+          expectedResource: `${origin}/mcp`,
+        });
         const sessionUser = resolveSessionUser(request, db, config);
         const csrfNonce = crypto.randomBytes(24).toString('base64url');
         const csrfToken = createConsentCsrfToken(
@@ -601,6 +622,13 @@ export function registerMcpHttpRoutes(
           return typeof v === 'string' ? v : Array.isArray(v) ? v[0] : undefined;
         };
 
+        if (!isHostAllowed(request, config)) {
+          return reply
+            .code(403)
+            .type('text/html; charset=utf-8')
+            .send(renderOAuthErrorHtml('Host não permitido', 'Host não permitido pela política MCP.'));
+        }
+        const origin = resolvePublicOrigin(request, config);
         let validated;
         try {
           validated = validateAuthorizeRequest(db, {
@@ -612,6 +640,8 @@ export function registerMcpHttpRoutes(
             scope: str('scope'),
             state: str('state'),
             resource: str('resource'),
+          }, {
+            expectedResource: `${origin}/mcp`,
           });
         } catch (err) {
           const message =
@@ -734,7 +764,44 @@ export function registerMcpHttpRoutes(
           : typeof rawApproved === 'string'
             ? [rawApproved]
             : [];
-        const approvedScopes = parseScopeString(approvedList.join(' '));
+        const approvedScopes = parseStrictScopes(approvedList);
+        if (approvedScopes.length === 0) {
+          const nextNonce = crypto.randomBytes(24).toString('base64url');
+          const nextCsrf = createConsentCsrfToken(
+            config.appSecret,
+            nextNonce,
+            validated.client.clientId
+          );
+          reply.setCookie(OAUTH_CSRF_COOKIE, nextNonce, {
+            httpOnly: true,
+            sameSite: 'lax',
+            secure: shouldUseSecureCookie(request, config),
+            path: '/oauth/authorize',
+            maxAge: 15 * 60,
+          });
+          return reply
+            .code(400)
+            .header('Cache-Control', 'no-store')
+            .header(
+              'Content-Security-Policy',
+              "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
+            )
+            .type('text/html; charset=utf-8')
+            .send(
+              renderOAuthConsentHtml({
+                clientName: validated.client.clientName,
+                redirectUri: validated.redirectUri,
+                clientId: validated.client.clientId,
+                codeChallenge: validated.codeChallenge,
+                state: validated.state,
+                resource: validated.resource,
+                requestedScopes: validated.scopes,
+                csrfToken: nextCsrf,
+                loggedInUser: { name: user.name, email: user.email },
+                errorMessage: 'Selecione pelo menos uma permissão ou clique em Recusar.',
+              })
+            );
+        }
 
         const code = createAuthorizationCode(db, config.appSecret, {
           clientId: validated.client.clientId,
@@ -774,6 +841,12 @@ export function registerMcpHttpRoutes(
           return reply.code(404).send({
             error: 'server_error',
             error_description: 'OAuth MCP desabilitado nesta instância.',
+          });
+        }
+        if (!isHostAllowed(request, config)) {
+          return reply.code(403).send({
+            error: 'invalid_request',
+            error_description: 'Host não permitido pela política MCP.',
           });
         }
         applyMcpCorsHeaders(request, reply, config, 'POST, OPTIONS');
@@ -960,13 +1033,11 @@ export function registerMcpHttpRoutes(
     }
 
     const origin = resolvePublicOrigin(request, config);
-    const rawBearer = extractBearerToken(request);
-    const rateKey = rawBearer ? `tok:${rawBearer.slice(0, 20)}` : `ip:${request.ip}`;
-    const rate = mcpRateLimiter.consume(rateKey);
-    if (!rate.allowed) {
+    const ipRate = mcpRateLimiter.consume(`ip:${request.ip}`);
+    if (!ipRate.allowed) {
       return reply
         .code(429)
-        .header('Retry-After', String(rate.retryAfterSeconds))
+        .header('Retry-After', String(ipRate.retryAfterSeconds))
         .send({
           jsonrpc: '2.0',
           error: {
@@ -977,6 +1048,7 @@ export function registerMcpHttpRoutes(
         });
     }
 
+    const rawBearer = extractBearerToken(request);
     if (!rawBearer) {
       return reply
         .code(401)
@@ -1009,6 +1081,24 @@ export function registerMcpHttpRoutes(
         .header('WWW-Authenticate', buildWwwAuthenticateHeader(origin))
         .send({
           error: 'Token Bearer inválido, expirado ou revogado.',
+        });
+    }
+
+    const tokenRateKey = principal.tokenId
+      ? `tok:${principal.tokenId}`
+      : `usr:${principal.user.id}`;
+    const tokenRate = mcpRateLimiter.consume(tokenRateKey);
+    if (!tokenRate.allowed) {
+      return reply
+        .code(429)
+        .header('Retry-After', String(tokenRate.retryAfterSeconds))
+        .send({
+          jsonrpc: '2.0',
+          error: {
+            code: -32000,
+            message: 'Limite de requisições MCP excedido. Tente novamente em instantes.',
+          },
+          id: null,
         });
     }
 

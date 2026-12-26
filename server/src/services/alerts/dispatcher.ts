@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
 import {
   addDaysISO,
   formatBRL,
@@ -17,12 +19,63 @@ import {
   getDueAlertsState,
   getStoredDueAlertsConfig,
   MAX_DELIVERY_LOG,
+  resolveValidatedWebhookAddress,
   saveDueAlertsState,
   validateDiscordWebhookUrl,
   validateGenericWebhookUrl,
   validateTelegramCredentials,
   type StoredDueAlertsConfig,
 } from './config.js';
+
+function postJsonPinned(params: {
+  url: URL;
+  address: string;
+  family: 4 | 6;
+  headers: Record<string, string>;
+  body: string;
+  timeoutMs: number;
+}): Promise<{ ok: boolean; status: number }> {
+  const { url, address, family, headers, body, timeoutMs } = params;
+  const transport = url.protocol === 'https:' ? https : http;
+  const port = url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80;
+  const reqHeaders = {
+    ...headers,
+    'Content-Length': String(Buffer.byteLength(body, 'utf8')),
+  };
+
+  return new Promise((resolve, reject) => {
+    const req = transport.request(
+      {
+        protocol: url.protocol,
+        hostname: url.hostname.replace(/^\[|\]$/g, ''),
+        servername:
+          url.protocol === 'https:'
+            ? url.hostname.replace(/^\[|\]$/g, '')
+            : undefined,
+        port,
+        path: `${url.pathname}${url.search}`,
+        method: 'POST',
+        headers: reqHeaders,
+        timeout: timeoutMs,
+        lookup: (_hostname, _opts, cb) => {
+          cb(null, address, family);
+        },
+      },
+      (res) => {
+        // Descarta corpo e NÃO segue redirects (evita bypass 302/307/308 para IMDS/rede interna)
+        res.resume();
+        const status = res.statusCode ?? 0;
+        resolve({ ok: status >= 200 && status < 300, status });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('Tempo limite excedido ao enviar webhook.'));
+    });
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+}
 
 const OUTBOUND_TIMEOUT_MS = 8_000;
 
@@ -96,6 +149,7 @@ async function postToChannel(params: {
         text,
         disable_web_page_preview: true,
       }),
+      redirect: 'manual',
       signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
     });
     if (!res.ok) {
@@ -114,6 +168,7 @@ async function postToChannel(params: {
         username: 'Aurum Finanças',
         content,
       }),
+      redirect: 'manual',
       signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
     });
     if (!res.ok) {
@@ -146,12 +201,35 @@ async function postToChannel(params: {
     headers['X-Aurum-Signature'] = `sha256=${signature}`;
   }
 
+  if (fetchImpl === fetch) {
+    const target = await resolveValidatedWebhookAddress(url);
+    const res = await postJsonPinned({
+      url: target.url,
+      address: target.address,
+      family: target.family,
+      headers,
+      body: payload,
+      timeoutMs: OUTBOUND_TIMEOUT_MS,
+    });
+    if (res.status >= 300 && res.status < 400) {
+      throw new Error(`Webhook retornou redirecionamento bloqueado (HTTP ${res.status})`);
+    }
+    if (!res.ok) {
+      throw new Error(`Webhook retornou HTTP ${res.status}`);
+    }
+    return;
+  }
+
   const res = await fetchImpl(url, {
     method: 'POST',
     headers,
     body: payload,
+    redirect: 'manual',
     signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
   });
+  if (res.status >= 300 && res.status < 400) {
+    throw new Error(`Webhook retornou redirecionamento bloqueado (HTTP ${res.status})`);
+  }
   if (!res.ok) {
     throw new Error(`Webhook retornou HTTP ${res.status}`);
   }

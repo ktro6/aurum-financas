@@ -31,7 +31,9 @@ import {
 } from '../services/backup.service.js';
 import {
   commitImportBatch,
+  ImportConflictError,
   ImportLimitError,
+  ImportNotFoundError,
   listImportBatches,
   previewCsvImport,
   previewOfxImport,
@@ -134,8 +136,15 @@ export function registerDataRoutes(
           .send({ error: 'Selecione uma conta ou cartão de destino.' });
       }
 
-      const result = commitImportBatch(db, user.id, parsed.data);
-      return reply.code(201).send(result);
+      try {
+        const result = commitImportBatch(db, user.id, parsed.data);
+        return reply.code(201).send(result);
+      } catch (err) {
+        if (err instanceof ImportNotFoundError) {
+          return reply.code(404).send({ error: err.message });
+        }
+        throw err;
+      }
     }
   );
 
@@ -150,8 +159,15 @@ export function registerDataRoutes(
     async (request, reply) => {
       const user = requireAuth(request, reply);
       if (!user) return;
-      rollbackImportBatch(db, request.params.id);
-      return { ok: true };
+      try {
+        rollbackImportBatch(db, request.params.id);
+        return { ok: true };
+      } catch (err) {
+        if (err instanceof ImportConflictError) {
+          return reply.code(409).send({ error: err.message });
+        }
+        throw err;
+      }
     }
   );
 
@@ -192,7 +208,9 @@ export function registerDataRoutes(
     const payload = exportJsonBackup(db);
     const filename = `aurum-backup-${getTodayISO()}.json`;
     const serialized = JSON.stringify(payload, null, 2);
-    recordManualBackup(db, 'manual_json', filename, Buffer.byteLength(serialized, 'utf8'));
+    if (user.role === 'admin') {
+      recordManualBackup(db, 'manual_json', filename, Buffer.byteLength(serialized, 'utf8'));
+    }
     return reply
       .header('Content-Type', 'application/json; charset=utf-8')
       .header('Content-Disposition', `attachment; filename="${filename}"`)

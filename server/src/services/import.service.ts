@@ -6,8 +6,11 @@ import {
 } from '@shared/formatters.js';
 import type { AppDatabase } from '../db/index.js';
 import {
+  accounts,
+  categories,
   creditCards,
   importBatches,
+  obligationPayments,
   transactions,
 } from '../db/schema.js';
 import { calculateBillingMonth } from './card.service.js';
@@ -414,6 +417,20 @@ function markDuplicates(
   });
 }
 
+export class ImportNotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ImportNotFoundError';
+  }
+}
+
+export class ImportConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ImportConflictError';
+  }
+}
+
 export function commitImportBatch(
   db: AppDatabase,
   userId: string,
@@ -441,8 +458,42 @@ export function commitImportBatch(
         .where(eq(creditCards.id, input.targetCreditCardId))
         .get()
     : null;
+  if (input.targetCreditCardId && !card) {
+    throw new ImportNotFoundError('Cartão de destino não encontrado.');
+  }
+
+  if (!card && input.targetAccountId) {
+    const account = db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(eq(accounts.id, input.targetAccountId))
+      .get();
+    if (!account) {
+      throw new ImportNotFoundError('Conta de destino não encontrada.');
+    }
+  }
 
   const selectedRows = input.rows.filter((r) => r.selected);
+  const categoryIds = Array.from(
+    new Set(
+      selectedRows
+        .map((r) => r.categoryId)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+  if (categoryIds.length > 0) {
+    const existingCats = db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(inArray(categories.id, categoryIds))
+      .all();
+    const validCatIds = new Set(existingCats.map((c) => c.id));
+    for (const cid of categoryIds) {
+      if (!validCatIds.has(cid)) {
+        throw new ImportNotFoundError('Categoria selecionada não encontrada.');
+      }
+    }
+  }
   const hashes = Array.from(new Set(selectedRows.map((r) => r.importHash)));
   const existingHashes = new Set<string>();
 
@@ -538,6 +589,27 @@ export function listImportBatches(db: AppDatabase) {
 
 export function rollbackImportBatch(db: AppDatabase, batchId: string): void {
   db.transaction((tx) => {
+    const batchTxIds = tx
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(eq(transactions.importBatchId, batchId))
+      .all()
+      .map((r) => r.id);
+
+    if (batchTxIds.length > 0) {
+      const linkedPayment = tx
+        .select({ id: obligationPayments.id })
+        .from(obligationPayments)
+        .where(inArray(obligationPayments.transactionId, batchTxIds))
+        .limit(1)
+        .get();
+      if (linkedPayment) {
+        throw new ImportConflictError(
+          'Este lote possui lançamentos vinculados a quitações de compromissos. Estorne a quitação antes de desfazer o lote.'
+        );
+      }
+    }
+
     tx.delete(transactions)
       .where(eq(transactions.importBatchId, batchId))
       .run();
