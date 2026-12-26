@@ -1,68 +1,42 @@
-import { ObligationsPanel } from "./ObligationsPanel";
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Archive,
-  ArchiveRestore,
-  CheckCircle2,
-  CreditCard as CreditCardIcon,
-  Pencil,
-  Plus,
-  Receipt,
-  Wallet as WalletIcon,
-} from 'lucide-react';
-import { Badge } from '@astryxdesign/core/Badge';
-import { ProgressBar } from '@astryxdesign/core/ProgressBar';
-import { Switch } from '@astryxdesign/core/Switch';
-import { formatDayMonthBR } from '@shared/card-cycle';
-import {
   formatBRL,
-  formatDateBR,
   formatMonthBR,
-  formatMonthShortBR,
   getCurrentYearMonth,
   getTodayISO,
 } from '@shared/formatters';
-import {
-  ACCOUNT_TYPE_LABELS,
-  CARD_BRAND_LABELS,
-  type AccountType,
-  type AccountWithBalance,
-  type CardBrand,
-  type CardInvoiceSummary,
-  type CreditCardWithSummary,
-  type TransactionItem,
+import type {
+  AccountWithBalance,
+  CardInvoiceSummary,
+  CreditCardWithSummary,
+  TransactionItem,
 } from '@shared/types';
 import { api } from '@/lib/api';
-import { COLOR_SWATCHES, DynamicIcon } from '@/lib/icons';
 import { MonthPicker } from '@/components/layout/MonthPicker';
-import {
-  Button,
-  Card,
-  CollapsibleSection,
-  CurrencyInput,
-  EmptyState,
-  Input,
-  Label,
-  Modal,
-  Pill,
-  Select,
-  SubNavTabs,
-  TableSkeleton,
-} from '@/components/ui/primitives';
+import { Card, SubNavTabs } from '@/components/ui/primitives';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
+import { ObligationsPanel } from './ObligationsPanel';
+import { WalletAccountsTab } from './wallet/WalletAccountsTab';
+import { WalletCardsTab } from './wallet/WalletCardsTab';
+import { WalletInvoicesTab } from './wallet/WalletInvoicesTab';
+import {
+  AccountFormModal,
+  CreditCardFormModal,
+  PayInvoiceModal,
+  type AccountFormState,
+  type CreditCardFormState,
+  type PayInvoiceFormState,
+} from './wallet/WalletModals';
 
 type WalletTab = 'contas' | 'cartoes' | 'faturas' | 'compromissos';
-const VALID_WALLET_TABS: WalletTab[] = ['contas', 'cartoes', 'faturas', 'compromissos'];
-const ACCOUNT_ICON_CHOICES = [
-  'wallet',
-  'landmark',
-  'piggy-bank',
-  'trending-up',
-  'briefcase',
-  'shield',
-] as const;
+const VALID_WALLET_TABS: WalletTab[] = [
+  'contas',
+  'cartoes',
+  'faturas',
+  'compromissos',
+];
 
 export function WalletPage({
   refreshKey,
@@ -98,12 +72,18 @@ export function WalletPage({
   );
 
   const [accounts, setAccounts] = useState<AccountWithBalance[]>([]);
-  const [archivedAccounts, setArchivedAccounts] = useState<AccountWithBalance[]>([]);
+  const [archivedAccounts, setArchivedAccounts] = useState<AccountWithBalance[]>(
+    []
+  );
   const [totalBalanceCents, setTotalBalanceCents] = useState(0);
   const [cards, setCards] = useState<CreditCardWithSummary[]>([]);
-  const [archivedCards, setArchivedCards] = useState<CreditCardWithSummary[]>([]);
+  const [archivedCards, setArchivedCards] = useState<CreditCardWithSummary[]>(
+    []
+  );
   const [invoices, setInvoices] = useState<CardInvoiceSummary[]>([]);
-  const [selectedCardId, setSelectedCardId] = useState<string>(paramCardId || '');
+  const [selectedCardId, setSelectedCardId] = useState<string>(
+    paramCardId || ''
+  );
   const [invoiceDetail, setInvoiceDetail] = useState<{
     summary: CardInvoiceSummary;
     transactions: TransactionItem[];
@@ -147,12 +127,11 @@ export function WalletPage({
   // Modais
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [accAdvancedOpen, setAccAdvancedOpen] = useState(false);
-  const [editingAccount, setEditingAccount] = useState<AccountWithBalance | null>(
-    null
-  );
-  const [accForm, setAccForm] = useState({
+  const [editingAccount, setEditingAccount] =
+    useState<AccountWithBalance | null>(null);
+  const [accForm, setAccForm] = useState<AccountFormState>({
     name: '',
-    type: 'checking' as AccountType,
+    type: 'checking',
     institution: '',
     initialBalanceCents: 0,
     color: '#DDB15B',
@@ -164,12 +143,11 @@ export function WalletPage({
 
   const [cardModalOpen, setCardModalOpen] = useState(false);
   const [cardAdvancedOpen, setCardAdvancedOpen] = useState(false);
-  const [editingCard, setEditingCard] = useState<CreditCardWithSummary | null>(
-    null
-  );
-  const [cardForm, setCardForm] = useState({
+  const [editingCard, setEditingCard] =
+    useState<CreditCardWithSummary | null>(null);
+  const [cardForm, setCardForm] = useState<CreditCardFormState>({
     name: '',
-    brand: 'mastercard' as CardBrand,
+    brand: 'mastercard',
     lastFour: '',
     limitCents: 500000,
     closingDay: 25,
@@ -179,7 +157,7 @@ export function WalletPage({
   });
 
   const [payModalOpen, setPayModalOpen] = useState(false);
-  const [payForm, setPayForm] = useState({
+  const [payForm, setPayForm] = useState<PayInvoiceFormState>({
     cardId: '',
     cardName: '',
     billingMonth: month,
@@ -198,7 +176,9 @@ export function WalletPage({
         api.get<{ cards: CreditCardWithSummary[] }>(
           `/api/cards?month=${month}&includeArchived=true`
         ),
-        api.get<{ invoices: CardInvoiceSummary[] }>(`/api/invoices?month=${month}`),
+        api.get<{ invoices: CardInvoiceSummary[] }>(
+          `/api/invoices?month=${month}`
+        ),
       ]);
 
       const activeAccounts = accRes.accounts.filter((a) => !a.archived);
@@ -255,7 +235,15 @@ export function WalletPage({
     } finally {
       setLoading(false);
     }
-  }, [month, monthInitialized, notify, rawParamCardId, searchParams, selectedCardId, setSearchParams]);
+  }, [
+    month,
+    monthInitialized,
+    notify,
+    rawParamCardId,
+    searchParams,
+    selectedCardId,
+    setSearchParams,
+  ]);
 
   useEffect(() => {
     void loadData();
@@ -347,7 +335,9 @@ export function WalletPage({
       description: hasNonZeroBalance
         ? `Esta conta possui saldo atual de ${formatBRL(acc.currentBalanceCents)}. Ao arquivá-la, ela sairá dos seletores de novos lançamentos e do saldo consolidado, sem apagar nenhum lançamento do histórico.`
         : 'A conta sairá dos seletores de novos lançamentos, mantendo todo o histórico de lançamentos e relatórios preservado.',
-      actionLabel: hasNonZeroBalance ? 'Arquivar mesmo assim' : 'Arquivar conta',
+      actionLabel: hasNonZeroBalance
+        ? 'Arquivar mesmo assim'
+        : 'Arquivar conta',
       variant: hasNonZeroBalance ? 'destructive' : 'primary',
     });
     if (!ok) return;
@@ -530,12 +520,21 @@ export function WalletPage({
       ]}
       active={tab}
       onChange={setTab}
-      rightSlot={tab === 'compromissos' ? undefined : <MonthPicker month={month} onChange={handleMonthChange} />}
+      rightSlot={
+        tab === 'compromissos' ? undefined : (
+          <MonthPicker month={month} onChange={handleMonthChange} />
+        )
+      }
     />
   );
 
   if (tab === 'compromissos') {
-    return <>{navigation}<ObligationsPanel accounts={accounts} onChanged={onDataChanged} /></>;
+    return (
+      <>
+        {navigation}
+        <ObligationsPanel accounts={accounts} onChanged={onDataChanged} />
+      </>
+    );
   }
 
   return (
@@ -555,7 +554,8 @@ export function WalletPage({
             {formatBRL(totalBalanceCents)}
           </p>
           <p className="text-xs text-[var(--text-muted)] mt-1">
-            {accounts.filter((a) => a.includeInTotal).length} conta(s) incluída(s)
+            {accounts.filter((a) => a.includeInTotal).length} conta(s)
+            incluída(s)
           </p>
         </Card>
         <Card className="p-4 sm:p-6">
@@ -582,1057 +582,81 @@ export function WalletPage({
         </Card>
       </div>
 
-      {/* ABA CONTAS */}
       {tab === 'contas' && (
-        <div className="space-y-5">
-          <Card data-tour="wallet-accounts-list" className="p-0 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
-              <div>
-                <h2 className="text-lg font-bold text-[var(--text-primary)]">
-                  Minhas Contas
-                </h2>
-                <p className="text-xs text-[var(--text-muted)]">
-                  Saldo atual calculado automaticamente a partir do saldo inicial e lançamentos pagos.
-                </p>
-              </div>
-              <Button onClick={openCreateAccount}>
-                <Plus className="w-4 h-4" /> Nova conta
-              </Button>
-            </div>
-
-            {loading ? (
-              <TableSkeleton rows={4} />
-            ) : accounts.length === 0 ? (
-              <div className="p-6">
-                <EmptyState
-                  icon={<WalletIcon className="w-6 h-6" />}
-                  title="Nenhuma conta ativa"
-                  description="Adicione sua conta corrente, carteira ou poupança para começar a acompanhar seu saldo."
-                  action={
-                    <Button onClick={openCreateAccount}>
-                      <Plus className="w-4 h-4" /> Cadastrar primeira conta
-                    </Button>
-                  }
-                />
-              </div>
-            ) : (
-              <>
-                {/* Lista mobile nativa para contas */}
-                <div className="md:hidden divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-                  {accounts.map((acc) => (
-                    <div key={acc.id} className="px-4 py-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span
-                            className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                            style={{
-                              backgroundColor: `${acc.color}22`,
-                              color: acc.color,
-                            }}
-                          >
-                            <DynamicIcon name={acc.icon} className="w-4 h-4" />
-                          </span>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-sm text-[var(--text-primary)] truncate">
-                              {acc.name}
-                            </div>
-                            <div className="text-xs text-[var(--text-muted)] truncate">
-                              {ACCOUNT_TYPE_LABELS[acc.type]}
-                              {acc.institution ? ` · ${acc.institution}` : ''}
-                            </div>
-                          </div>
-                        </div>
-                        <div
-                          className="num font-bold text-base whitespace-nowrap shrink-0"
-                          style={{
-                            color:
-                              acc.currentBalanceCents >= 0
-                                ? 'var(--accent-emerald)'
-                                : 'var(--accent-danger)',
-                          }}
-                        >
-                          {formatBRL(acc.currentBalanceCents)}
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-[var(--text-muted)] num">
-                          Inicial: {formatBRL(acc.initialBalanceCents)}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openEditAccount(acc)}
-                          >
-                            <Pencil className="w-3.5 h-3.5" /> Editar
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => void archiveAccount(acc)}
-                            aria-label="Arquivar conta"
-                            tooltip="Arquivar conta"
-                          >
-                            <Archive className="w-4 h-4 text-[var(--text-muted)]" />
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="hidden md:block overflow-x-auto px-4 pb-5">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="aurum-gold-header text-xs uppercase tracking-wider">
-                        <th className="py-3 px-4 rounded-l-md">Conta</th>
-                        <th className="py-3 px-4">Tipo</th>
-                        <th className="py-3 px-4 text-right">Saldo Inicial</th>
-                        <th className="py-3 px-4 text-right">Saldo Atual</th>
-                        <th className="py-3 px-4 text-right rounded-r-md">Ação</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)] text-sm">
-                      {accounts.map((acc) => (
-                        <tr
-                          key={acc.id}
-                          className="hover:bg-[var(--bg-surface-elevated)]/60 transition-colors"
-                        >
-                          <td className="py-4 px-4">
-                            <div className="flex items-center gap-3">
-                              <span
-                                className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                                style={{
-                                  backgroundColor: `${acc.color}22`,
-                                  color: acc.color,
-                                }}
-                              >
-                                <DynamicIcon name={acc.icon} className="w-4 h-4" />
-                              </span>
-                              <div>
-                                <div className="font-semibold text-[var(--text-primary)] flex items-center gap-2">
-                                  {acc.name}
-                                  {!acc.includeInTotal && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-elevated)] text-[var(--text-muted)]">
-                                      Oculta no total
-                                    </span>
-                                  )}
-                                </div>
-                                {acc.institution && (
-                                  <div className="text-xs text-[var(--text-muted)]">
-                                    {acc.institution}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-4 px-4 text-xs text-[var(--text-secondary)]">
-                            {ACCOUNT_TYPE_LABELS[acc.type]}
-                          </td>
-                          <td className="py-4 px-4 text-right font-mono text-xs text-[var(--text-muted)]">
-                            {formatBRL(acc.initialBalanceCents)}
-                          </td>
-                          <td
-                            className="py-4 px-4 text-right font-mono font-bold"
-                            style={{
-                              color:
-                                acc.currentBalanceCents >= 0
-                                  ? 'var(--accent-emerald)'
-                                  : 'var(--accent-danger)',
-                            }}
-                          >
-                            {formatBRL(acc.currentBalanceCents)}
-                          </td>
-                          <td className="py-4 px-4">
-                            <div className="flex items-center justify-end gap-2">
-                              <Button
-                                size="sm"
-                                variant="gold"
-                                onClick={() => openEditAccount(acc)}
-                              >
-                                <Pencil className="w-3.5 h-3.5" /> Editar
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => void archiveAccount(acc)}
-                                aria-label={`Arquivar conta ${acc.name}`}
-                              >
-                                <Archive className="w-3.5 h-3.5" /> Arquivar
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </Card>
-
-          {archivedAccounts.length > 0 && (
-            <Card className="py-3.5 px-5">
-              <CollapsibleSection
-                title={`Contas arquivadas (${archivedAccounts.length})`}
-                hint="Fora dos seletores de novos lançamentos, histórico preservado"
-                className="border-t-0 pt-0"
-              >
-                <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-                  {archivedAccounts.map((acc) => (
-                    <div
-                      key={acc.id}
-                      className="py-3 flex items-center justify-between gap-3 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[var(--text-secondary)] truncate">
-                          {acc.name}
-                        </div>
-                        <div className="text-xs text-[var(--text-muted)] num">
-                          {ACCOUNT_TYPE_LABELS[acc.type]} · Saldo:{' '}
-                          {formatBRL(acc.currentBalanceCents)}
-                        </div>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void unarchiveAccount(acc)}
-                      >
-                        <ArchiveRestore className="w-3.5 h-3.5" /> Reativar
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </CollapsibleSection>
-            </Card>
-          )}
-        </div>
+        <WalletAccountsTab
+          accounts={accounts}
+          archivedAccounts={archivedAccounts}
+          loading={loading}
+          onCreateAccount={openCreateAccount}
+          onEditAccount={openEditAccount}
+          onArchiveAccount={(acc) => void archiveAccount(acc)}
+          onUnarchiveAccount={(acc) => void unarchiveAccount(acc)}
+        />
       )}
 
-      {/* ABA CARTÕES — sem cards aninhados */}
       {tab === 'cartoes' && (
-        <div className="space-y-5">
-          <div
-            data-tour="wallet-cards-header"
-            className="flex flex-wrap items-center justify-between gap-3"
-          >
-            <div>
-              <h2 className="text-lg font-bold text-[var(--text-primary)]">
-                Cartões de Crédito
-              </h2>
-              <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                Fechamento e vencimento definem automaticamente a fatura mensal de cada compra.
-              </p>
-            </div>
-            <Button onClick={openCreateCard}>
-              <Plus className="w-4 h-4" /> Novo cartão
-            </Button>
-          </div>
-
-          <div data-tour="wallet-cards-grid">
-          {cards.length === 0 ? (
-            <EmptyState
-              icon={<CreditCardIcon className="w-6 h-6" />}
-              title="Nenhum cartão ativo"
-              description="Cadastre seus cartões com limite, fechamento e vencimento para acompanhar faturas e parcelamentos."
-              action={
-                <Button onClick={openCreateCard}>
-                  <Plus className="w-4 h-4" /> Cadastrar cartão
-                </Button>
-              }
-            />
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {cards.map((card) => {
-                const usedPct =
-                  card.limitCents > 0
-                    ? Math.min(
-                        100,
-                        Math.round((card.usedLimitCents / card.limitCents) * 100)
-                      )
-                    : 0;
-                return (
-                  <Card
-                    key={card.id}
-                    className="flex flex-col justify-between gap-5"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
-                          style={{
-                            backgroundColor: `${card.color}22`,
-                            color: card.color,
-                          }}
-                        >
-                          <CreditCardIcon className="w-5 h-5" />
-                        </span>
-                        <div className="min-w-0">
-                          <h3 className="font-bold text-base text-[var(--text-primary)] truncate">
-                            {card.name}
-                          </h3>
-                          <p className="text-xs text-[var(--text-muted)] mt-0.5 num truncate">
-                            {CARD_BRAND_LABELS[card.brand]}
-                            {card.lastFour ? ` •••• ${card.lastFour}` : ''} · Fecha
-                            dia {card.closingDay} · Vence dia {card.dueDay}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <Button
-                          size="sm"
-                          variant="gold"
-                          onClick={() => openEditCard(card)}
-                        >
-                          <Pencil className="w-3.5 h-3.5" /> Editar
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => void archiveCard(card)}
-                          aria-label={`Arquivar cartão ${card.name}`}
-                          tooltip="Arquivar cartão"
-                        >
-                          <Archive className="w-4 h-4 text-[var(--text-muted)]" />
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between text-xs mb-2">
-                        <span className="text-[var(--text-muted)]">
-                          Limite utilizado ({usedPct}%)
-                        </span>
-                        <span className="num font-semibold text-[var(--text-primary)]">
-                          {formatBRL(card.usedLimitCents)} /{' '}
-                          {formatBRL(card.limitCents)}
-                        </span>
-                      </div>
-                      <ProgressBar
-                        label={`Limite utilizado de ${card.name}`}
-                        isLabelHidden
-                        value={usedPct}
-                        max={100}
-                        variant={
-                          usedPct > 90
-                            ? 'error'
-                            : usedPct > 70
-                              ? 'warning'
-                              : 'success'
-                        }
-                      />
-
-                      {/* Duas linhas claras: Fechada (quando houver saldo não pago) vs. Aberta acumulando */}
-                      <div className="mt-4 pt-3.5 border-t border-[var(--border-subtle)] space-y-2">
-                        {card.closedInvoiceOpenCents > 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openCardInvoice(card.id, card.closedInvoiceMonth)
-                            }
-                            className="w-full flex items-center justify-between gap-2 text-left py-1.5 px-2 -mx-2 rounded-lg hover:bg-[var(--bg-surface-elevated)]/60 transition-colors cursor-pointer"
-                          >
-                            <span className="text-xs font-semibold text-[var(--accent-warning)] flex items-center gap-2 min-w-0">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-warning)] shrink-0" />
-                              <span className="num truncate">
-                                Fechada · vence{' '}
-                                {formatDayMonthBR(card.closedInvoiceDueDate)}
-                              </span>
-                            </span>
-                            <span className="num font-bold text-sm text-[var(--accent-gold)] whitespace-nowrap shrink-0">
-                              {formatBRL(card.closedInvoiceOpenCents)}
-                            </span>
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openCardInvoice(card.id, card.openInvoiceMonth)
-                          }
-                          className="w-full flex items-center justify-between gap-2 text-left py-1.5 px-2 -mx-2 rounded-lg hover:bg-[var(--bg-surface-elevated)]/60 transition-colors cursor-pointer"
-                        >
-                          <span className="text-xs text-[var(--text-secondary)] flex items-center gap-2 min-w-0">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-emerald)] shrink-0" />
-                            <span className="truncate">
-                              Aberta · acumulando{' '}
-                              <span className="text-[var(--text-muted)] num">
-                                ({formatMonthShortBR(card.openInvoiceMonth)})
-                              </span>
-                            </span>
-                          </span>
-                          <span className="num font-semibold text-sm text-[var(--text-primary)] whitespace-nowrap shrink-0">
-                            {formatBRL(card.openInvoiceOpenCents)}
-                          </span>
-                        </button>
-
-                        <div className="flex items-center justify-between gap-2 pt-2">
-                          <span className="text-[11px] text-[var(--text-muted)] num">
-                            Disp.: {formatBRL(card.availableLimitCents)}
-                          </span>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              openCardInvoice(card.id, card.nextInvoiceMonth)
-                            }
-                          >
-                            Ver próxima fatura
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-          </div>
-
-          {archivedCards.length > 0 && (
-            <Card className="py-3.5 px-5">
-              <CollapsibleSection
-                title={`Cartões arquivados (${archivedCards.length})`}
-                hint="Fora dos seletores de novos lançamentos, histórico preservado"
-                className="border-t-0 pt-0"
-              >
-                <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-                  {archivedCards.map((card) => (
-                    <div
-                      key={card.id}
-                      className="py-3 flex items-center justify-between gap-3 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[var(--text-secondary)] truncate">
-                          {card.name}
-                        </div>
-                        <div className="text-xs text-[var(--text-muted)] num">
-                          {CARD_BRAND_LABELS[card.brand]}
-                          {card.lastFour ? ` •••• ${card.lastFour}` : ''} · Limite
-                          utilizado: {formatBRL(card.usedLimitCents)}
-                        </div>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void unarchiveCard(card)}
-                      >
-                        <ArchiveRestore className="w-3.5 h-3.5" /> Reativar
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </CollapsibleSection>
-            </Card>
-          )}
-        </div>
+        <WalletCardsTab
+          cards={cards}
+          archivedCards={archivedCards}
+          onCreateCard={openCreateCard}
+          onEditCard={openEditCard}
+          onArchiveCard={(card) => void archiveCard(card)}
+          onUnarchiveCard={(card) => void unarchiveCard(card)}
+          onOpenCardInvoice={openCardInvoice}
+        />
       )}
 
-      {/* ABA FATURAS */}
       {tab === 'faturas' && (
-        <div data-tour="wallet-faturas-section" className="space-y-4">
-          {cards.length === 0 ? (
-            <EmptyState
-              icon={<Receipt className="w-6 h-6" />}
-              title="Cadastre um cartão para ver faturas"
-              description="Adicione pelo menos um cartão de crédito na aba Cartões."
-              action={
-                <Button onClick={() => setTab('cartoes')}>Ir para Cartões</Button>
-              }
-            />
-          ) : (
-            <>
-              <div
-                data-tour="wallet-invoice-selector"
-                className="flex flex-wrap items-center justify-between gap-2"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  {cards.map((c) => (
-                    <Pill
-                      key={c.id}
-                      active={selectedCardId === c.id}
-                      variant="gold"
-                      onClick={() => {
-                        setSelectedCardId(c.id);
-                        setMonthInitialized(true);
-                        setMonthState(c.nextInvoiceMonth);
-                      }}
-                    >
-                      {c.name}
-                    </Pill>
-                  ))}
-                </div>
-
-                {selectedCardObj && (
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    {selectedCardObj.closedInvoiceOpenCents > 0 &&
-                      month !== selectedCardObj.closedInvoiceMonth && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            handleMonthChange(selectedCardObj.closedInvoiceMonth)
-                          }
-                        >
-                          Fechada · vence{' '}
-                          {formatDayMonthBR(selectedCardObj.closedInvoiceDueDate)}
-                        </Button>
-                      )}
-                    {month !== selectedCardObj.openInvoiceMonth && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          handleMonthChange(selectedCardObj.openInvoiceMonth)
-                        }
-                      >
-                        Aberta ({formatMonthShortBR(selectedCardObj.openInvoiceMonth)})
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {invoiceDetail && (
-                <Card
-                  data-tour="wallet-invoice-detail"
-                  className="p-0 overflow-hidden"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-5 border-b border-[var(--border-subtle)]">
-                    <div>
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <h2 className="text-lg font-bold text-[var(--text-primary)]">
-                          Fatura {invoiceDetail.summary.cardName} —{' '}
-                          {formatMonthBR(invoiceDetail.summary.billingMonth)}
-                        </h2>
-                        <Badge
-                          variant={
-                            invoiceDetail.summary.status === 'paid'
-                              ? 'success'
-                              : invoiceDetail.summary.status === 'empty'
-                                ? 'neutral'
-                                : 'warning'
-                          }
-                          label={
-                            invoiceDetail.summary.status === 'paid'
-                              ? 'Paga'
-                              : invoiceDetail.summary.status === 'partial'
-                                ? 'Parcialmente paga'
-                                : invoiceDetail.summary.status === 'empty'
-                                  ? 'Sem lançamentos'
-                                  : selectedCardObj?.openInvoiceMonth ===
-                                      invoiceDetail.summary.billingMonth
-                                    ? 'Aberta · acumulando'
-                                    : 'Fechada · em aberto'
-                          }
-                        />
-                      </div>
-                      <p className="text-xs text-[var(--text-muted)] mt-1 num">
-                        Fechamento:{' '}
-                        {formatDateBR(invoiceDetail.summary.closingDate)} •
-                        Vencimento: {formatDateBR(invoiceDetail.summary.dueDate)}{' '}
-                        • Total:{' '}
-                        <strong className="text-[var(--text-primary)]">
-                          {formatBRL(invoiceDetail.summary.totalCents)}
-                        </strong>{' '}
-                        • Pago:{' '}
-                        <strong className="text-[var(--accent-emerald)]">
-                          {formatBRL(invoiceDetail.summary.paidCents)}
-                        </strong>
-                      </p>
-                    </div>
-
-                    {invoiceDetail.summary.openCents > 0 && (
-                      <Button
-                        variant="emerald"
-                        onClick={() => openPayInvoice(invoiceDetail.summary)}
-                      >
-                        <CheckCircle2 className="w-4 h-4" /> Pagar fatura (
-                        {formatBRL(invoiceDetail.summary.openCents)})
-                      </Button>
-                    )}
-                  </div>
-
-                  {invoiceDetail.transactions.length === 0 ? (
-                    <div className="p-8 text-center text-sm text-[var(--text-muted)]">
-                      Nenhum lançamento nesta fatura.
-                    </div>
-                  ) : (
-                    <>
-                      {/* Lista mobile nativa dos itens da fatura */}
-                      <div className="md:hidden divide-y divide-[var(--border-subtle)]">
-                        {invoiceDetail.transactions.map((tx) => (
-                          <div
-                            key={tx.id}
-                            className="flex items-center justify-between gap-3 px-4 py-3.5"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="font-semibold text-sm text-[var(--text-primary)] truncate">
-                                {tx.description}
-                              </div>
-                              <div className="text-xs text-[var(--text-muted)] mt-0.5 num">
-                                {formatDateBR(tx.date)} ·{' '}
-                                {tx.installmentNumber && tx.installmentTotal
-                                  ? `Parcela ${tx.installmentNumber}/${tx.installmentTotal}`
-                                  : tx.type === 'card_payment'
-                                    ? 'Pagamento'
-                                    : 'À vista'}
-                              </div>
-                            </div>
-                            <div
-                              className="num font-bold text-sm whitespace-nowrap shrink-0"
-                              style={{
-                                color:
-                                  tx.type === 'expense'
-                                    ? 'var(--accent-danger)'
-                                    : 'var(--accent-emerald)',
-                              }}
-                            >
-                              {tx.type === 'expense' ? '-' : '+'}
-                              {formatBRL(tx.amountCents)}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="hidden md:block overflow-x-auto px-4 py-4">
-                        <table className="w-full text-left border-collapse">
-                          <thead>
-                            <tr className="aurum-gold-header text-xs uppercase tracking-wider">
-                              <th className="py-3 px-4 rounded-l-md">Data</th>
-                              <th className="py-3 px-4">Descrição</th>
-                              <th className="py-3 px-4">Parcela</th>
-                              <th className="py-3 px-4 text-right rounded-r-md">
-                                Valor
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[var(--border-subtle)] text-sm">
-                            {invoiceDetail.transactions.map((tx) => (
-                              <tr key={tx.id}>
-                                <td className="py-3.5 px-4 text-xs text-[var(--text-muted)] font-mono">
-                                  {formatDateBR(tx.date)}
-                                </td>
-                                <td className="py-3.5 px-4 font-medium text-[var(--text-primary)]">
-                                  {tx.description}
-                                  {tx.type === 'card_payment' && (
-                                    <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]">
-                                      Pagamento
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="py-3.5 px-4 text-xs text-[var(--text-muted)]">
-                                  {tx.installmentNumber && tx.installmentTotal
-                                    ? `${tx.installmentNumber}/${tx.installmentTotal}`
-                                    : 'À vista'}
-                                </td>
-                                <td
-                                  className="py-3.5 px-4 text-right font-mono font-semibold"
-                                  style={{
-                                    color:
-                                      tx.type === 'expense'
-                                        ? 'var(--accent-danger)'
-                                        : 'var(--accent-emerald)',
-                                  }}
-                                >
-                                  {tx.type === 'expense' ? '-' : '+'}
-                                  {formatBRL(tx.amountCents)}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </>
-                  )}
-                </Card>
-              )}
-            </>
-          )}
-        </div>
+        <WalletInvoicesTab
+          cards={cards}
+          selectedCardId={selectedCardId}
+          selectedCardObj={selectedCardObj}
+          month={month}
+          invoiceDetail={invoiceDetail}
+          onSelectCard={(card) => {
+            setSelectedCardId(card.id);
+            setMonthInitialized(true);
+            setMonthState(card.nextInvoiceMonth);
+          }}
+          onMonthChange={handleMonthChange}
+          onGoToCards={() => setTab('cartoes')}
+          onPayInvoice={openPayInvoice}
+        />
       )}
 
-      {/* Modal Conta (enxuto: nome, tipo e saldo inicial no nível principal) */}
-      <Modal
+      <AccountFormModal
         open={accountModalOpen}
         onClose={() => setAccountModalOpen(false)}
-        title={editingAccount ? 'Editar conta' : 'Nova conta'}
-        subtitle="Informe o saldo inicial de abertura da conta."
-      >
-        <form onSubmit={saveAccount} className="space-y-4">
-          <div>
-            <Label htmlFor="acc-name">Nome da conta</Label>
-            <Input
-              id="acc-name"
-              value={accForm.name}
-              onChange={(e) => setAccForm({ ...accForm, name: e.target.value })}
-              placeholder="Ex: Nubank, Itaú CC, Carteira"
-              required
-            />
-          </div>
+        editingAccount={editingAccount}
+        accForm={accForm}
+        setAccForm={setAccForm}
+        accAdvancedOpen={accAdvancedOpen}
+        setAccAdvancedOpen={setAccAdvancedOpen}
+        freeBalanceTouched={freeBalanceTouched}
+        setFreeBalanceTouched={setFreeBalanceTouched}
+        onSubmit={saveAccount}
+      />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <Label htmlFor="acc-type">Tipo</Label>
-              <Select
-                id="acc-type"
-                value={accForm.type}
-                onChange={(e) => {
-                  const nextType = e.target.value as AccountType;
-                  setAccForm({
-                    ...accForm,
-                    type: nextType,
-                    includeInFreeBalance: freeBalanceTouched
-                      ? accForm.includeInFreeBalance
-                      : nextType === 'checking' || nextType === 'cash',
-                  });
-                }}
-              >
-                {Object.entries(ACCOUNT_TYPE_LABELS).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <Label htmlFor="acc-initial">Saldo inicial</Label>
-              <CurrencyInput
-                id="acc-initial"
-                valueCents={accForm.initialBalanceCents}
-                onChangeCents={(c) =>
-                  setAccForm({ ...accForm, initialBalanceCents: c })
-                }
-                allowNegative
-              />
-            </div>
-          </div>
-
-          <CollapsibleSection
-            title="Avançado"
-            hint="Instituição, cor, ícone e visibilidade"
-            isOpen={accAdvancedOpen}
-            onOpenChange={setAccAdvancedOpen}
-          >
-            <div>
-              <Label htmlFor="acc-inst">Instituição (opcional)</Label>
-              <Input
-                id="acc-inst"
-                value={accForm.institution}
-                onChange={(e) =>
-                  setAccForm({ ...accForm, institution: e.target.value })
-                }
-                placeholder="Ex: Banco Inter"
-              />
-            </div>
-
-            <div>
-              <Label>Cor de destaque</Label>
-              <div className="flex flex-wrap gap-2">
-                {COLOR_SWATCHES.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={`Selecionar cor ${c}`}
-                    aria-pressed={accForm.color === c}
-                    onClick={() => setAccForm({ ...accForm, color: c })}
-                    className="w-7 h-7 rounded-full cursor-pointer transition-transform"
-                    style={{
-                      backgroundColor: c,
-                      transform:
-                        accForm.color === c ? 'scale(1.18)' : 'scale(1)',
-                      outline: accForm.color === c ? '2px solid white' : 'none',
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <Label>Ícone</Label>
-              <div className="flex flex-wrap gap-2">
-                {ACCOUNT_ICON_CHOICES.map((iconName) => {
-                  const selected = accForm.icon === iconName;
-                  return (
-                    <button
-                      key={iconName}
-                      type="button"
-                      aria-label={`Selecionar ícone ${iconName}`}
-                      aria-pressed={selected}
-                      onClick={() => setAccForm({ ...accForm, icon: iconName })}
-                      className={`w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
-                        selected
-                          ? 'border-[var(--accent-gold)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
-                      }`}
-                    >
-                      <DynamicIcon name={iconName} className="w-4 h-4" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <Switch
-              label="Incluir no Saldo Total do Dashboard"
-              description="Desative para contas de controle separado."
-              value={accForm.includeInTotal}
-              onChange={(checked) =>
-                setAccForm({ ...accForm, includeInTotal: checked })
-              }
-            />
-
-            <Switch
-              label="Incluir no saldo Livre agora"
-              description="Contas líquidas do dia a dia (desativado por padrão para Poupança e Investimentos)."
-              value={accForm.includeInFreeBalance}
-              onChange={(checked) => {
-                setFreeBalanceTouched(true);
-                setAccForm({ ...accForm, includeInFreeBalance: checked });
-              }}
-            />
-          </CollapsibleSection>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setAccountModalOpen(false)}
-            >
-              Cancelar
-            </Button>
-            <Button type="submit">Salvar conta</Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Modal Cartão (enxuto: nome, limite, fechamento e vencimento no nível principal) */}
-      <Modal
+      <CreditCardFormModal
         open={cardModalOpen}
         onClose={() => setCardModalOpen(false)}
-        title={editingCard ? 'Editar cartão' : 'Novo cartão de crédito'}
-        subtitle="Configure limite, dia de fechamento e dia de vencimento da fatura."
-      >
-        <form onSubmit={saveCard} className="space-y-4">
-          <div>
-            <Label htmlFor="card-name">Nome do cartão</Label>
-            <Input
-              id="card-name"
-              value={cardForm.name}
-              onChange={(e) =>
-                setCardForm({ ...cardForm, name: e.target.value })
-              }
-              placeholder="Ex: Nubank Ultravioleta, XP Infinite"
-              required
-            />
-          </div>
+        editingCard={editingCard}
+        cardForm={cardForm}
+        setCardForm={setCardForm}
+        cardAdvancedOpen={cardAdvancedOpen}
+        setCardAdvancedOpen={setCardAdvancedOpen}
+        accounts={accounts}
+        onSubmit={saveCard}
+      />
 
-          <div>
-            <Label htmlFor="card-limit">Limite total</Label>
-            <CurrencyInput
-              id="card-limit"
-              valueCents={cardForm.limitCents}
-              onChangeCents={(c) =>
-                setCardForm({ ...cardForm, limitCents: c })
-              }
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label htmlFor="card-closing">Dia de fechamento (1–31)</Label>
-              <Input
-                id="card-closing"
-                type="number"
-                min={1}
-                max={31}
-                value={cardForm.closingDay}
-                onChange={(e) =>
-                  setCardForm({
-                    ...cardForm,
-                    closingDay: Number(e.target.value),
-                  })
-                }
-                required
-              />
-            </div>
-            <div>
-              <Label htmlFor="card-due">Dia de vencimento (1–31)</Label>
-              <Input
-                id="card-due"
-                type="number"
-                min={1}
-                max={31}
-                value={cardForm.dueDay}
-                onChange={(e) =>
-                  setCardForm({ ...cardForm, dueDay: Number(e.target.value) })
-                }
-                required
-              />
-            </div>
-          </div>
-
-          <CollapsibleSection
-            title="Avançado"
-            hint="Bandeira, últimos 4 dígitos, conta de pagamento e cor"
-            isOpen={cardAdvancedOpen}
-            onOpenChange={setCardAdvancedOpen}
-          >
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="card-brand">Bandeira</Label>
-                <Select
-                  id="card-brand"
-                  value={cardForm.brand}
-                  onChange={(e) =>
-                    setCardForm({
-                      ...cardForm,
-                      brand: e.target.value as CardBrand,
-                    })
-                  }
-                >
-                  {Object.entries(CARD_BRAND_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <Label htmlFor="card-last4">Últimos 4 dígitos (opcional)</Label>
-                <Input
-                  id="card-last4"
-                  maxLength={4}
-                  value={cardForm.lastFour}
-                  onChange={(e) =>
-                    setCardForm({
-                      ...cardForm,
-                      lastFour: e.target.value.replace(/\D/g, ''),
-                    })
-                  }
-                  placeholder="1234"
-                />
-              </div>
-            </div>
-
-            <div>
-              <Label htmlFor="card-pay-acc">Conta padrão para pagamento</Label>
-              <Select
-                id="card-pay-acc"
-                value={cardForm.defaultPaymentAccountId}
-                onChange={(e) =>
-                  setCardForm({
-                    ...cardForm,
-                    defaultPaymentAccountId: e.target.value,
-                  })
-                }
-              >
-                <option value="">Selecionar ao pagar</option>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            <div>
-              <Label>Cor</Label>
-              <div className="flex flex-wrap gap-2">
-                {COLOR_SWATCHES.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={`Selecionar cor ${c}`}
-                    aria-pressed={cardForm.color === c}
-                    onClick={() => setCardForm({ ...cardForm, color: c })}
-                    className="w-7 h-7 rounded-full cursor-pointer"
-                    style={{
-                      backgroundColor: c,
-                      outline: cardForm.color === c ? '2px solid white' : 'none',
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-          </CollapsibleSection>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setCardModalOpen(false)}
-            >
-              Cancelar
-            </Button>
-            <Button type="submit">Salvar cartão</Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Modal Pagar Fatura */}
-      <Modal
+      <PayInvoiceModal
         open={payModalOpen}
         onClose={() => setPayModalOpen(false)}
-        title={`Pagar Fatura — ${payForm.cardName}`}
-        subtitle={`Referência ${formatMonthBR(payForm.billingMonth)}. O pagamento abate o saldo da conta sem duplicar despesas do mês.`}
-      >
-        <form onSubmit={submitPayInvoice} className="space-y-4">
-          <div>
-            <Label>Conta de origem</Label>
-            <Select
-              value={payForm.accountId}
-              onChange={(e) =>
-                setPayForm({ ...payForm, accountId: e.target.value })
-              }
-              required
-            >
-              <option value="">Selecione a conta</option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} ({formatBRL(a.currentBalanceCents)})
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label>Valor pago</Label>
-              <CurrencyInput
-                valueCents={payForm.amountCents}
-                onChangeCents={(c) =>
-                  setPayForm({ ...payForm, amountCents: c })
-                }
-                required
-              />
-            </div>
-            <div>
-              <Label>Data do pagamento</Label>
-              <Input
-                type="date"
-                value={payForm.date}
-                onChange={(e) =>
-                  setPayForm({ ...payForm, date: e.target.value })
-                }
-                required
-              />
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setPayModalOpen(false)}
-            >
-              Cancelar
-            </Button>
-            <Button type="submit" variant="emerald">
-              Confirmar pagamento
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        payForm={payForm}
+        setPayForm={setPayForm}
+        accounts={accounts}
+        onSubmit={submitPayInvoice}
+      />
     </div>
   );
 }
