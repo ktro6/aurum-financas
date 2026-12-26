@@ -23,7 +23,11 @@ test -f "$BUILD_DIR/server/migrations/0004_historical_settlements.sql"
 test -f "$BUILD_DIR/server/migrations/0005_mcp_integration.sql"
 test -f "$PROD_DIR/dist/server/index.js"
 
-cp -a "$BUILD_DIR" "$stage"
+cp -r --preserve=mode,timestamps "$BUILD_DIR" "$stage"
+if [[ -n "$(find "$stage" -type l -print -quit)" ]]; then
+  echo "Falha: o artefato de build contém links simbólicos não permitidos." >&2
+  exit 1
+fi
 printf 'Release: %s\n' "$release"
 printf 'Alvo: %s (serviço: %s, http://%s:%s)\n' "$PROD_DIR" "$SERVICE_NAME" "$HOST" "$PORT"
 if [[ -f "$stage/server/build-info.json" ]]; then
@@ -41,6 +45,9 @@ rollback() {
     fi
     systemctl start "$SERVICE_NAME"
     printf 'Versão anterior restaurada. Diretório: %s\n' "$release"
+    if [[ -f "$backup" ]]; then
+      printf 'ATENÇÃO: verifique se migrations foram aplicadas antes da falha. Backup SQLite pré-deploy: %s\n' "$backup" >&2
+    fi
   fi
   exit "$exit_code"
 }

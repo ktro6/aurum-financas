@@ -8,7 +8,10 @@ import type { AppConfig } from './config.js';
 import { createDatabase, type DbContext } from './db/index.js';
 import { runMigrations } from './db/migrate.js';
 import { requireAuth, resolveSessionUser } from './middleware/auth.js';
-import type { LoginRateLimiter } from './services/rate-limit.service.js';
+import {
+  createLoginRateLimiter,
+  type LoginRateLimiter,
+} from './services/rate-limit.service.js';
 import { registerAccountRoutes } from './routes/accounts.routes.js';
 import { registerAlertRoutes } from './routes/alerts.routes.js';
 import { registerObligationRoutes } from './routes/obligations.routes.js';
@@ -69,6 +72,26 @@ export async function buildApp(
     bodyLimit: 256 * 1024, // 256 KiB global; 15 MiB aplicado apenas nas rotas /api/data/import/*
   });
 
+  // Handler global para sanitizar erros internos 5xx sem vazar caminhos/detalhes SQLite
+  app.setErrorHandler((err, _request, reply) => {
+    const statusCode =
+      typeof (err as { statusCode?: unknown }).statusCode === 'number'
+        ? (err as { statusCode: number }).statusCode
+        : 500;
+    if (statusCode >= 500) {
+      app.log.error({ err }, 'Erro interno não tratado');
+      return reply.code(500).send({ error: 'Erro interno do servidor.' });
+    }
+    const safeMessage =
+      err instanceof Error && err.message
+        ? err.message
+        : 'Requisição inválida.';
+    return reply.code(statusCode).send({ error: safeMessage });
+  });
+
+  const sharedLoginRateLimiter =
+    options?.loginRateLimiter ?? createLoginRateLimiter();
+
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: 15 * 1024 * 1024 } });
 
@@ -102,13 +125,32 @@ export async function buildApp(
       MUTATING_METHODS.has(request.method)
     ) {
       const fetchSite = request.headers['sec-fetch-site'];
+      if (typeof fetchSite === 'string') {
+        const normalizedSite = fetchSite.toLowerCase();
+        if (normalizedSite === 'cross-site' || normalizedSite === 'same-site') {
+          return reply
+            .code(403)
+            .send({ error: 'Requisição cross-origin bloqueada.' });
+        }
+      }
+      const originHeader = request.headers.origin;
+      const hostHeader = request.headers.host;
       if (
-        typeof fetchSite === 'string' &&
-        fetchSite.toLowerCase() === 'cross-site'
+        typeof originHeader === 'string' &&
+        originHeader.trim() &&
+        typeof hostHeader === 'string' &&
+        hostHeader.trim()
       ) {
-        return reply
-          .code(403)
-          .send({ error: 'Requisição cross-site bloqueada.' });
+        try {
+          const originHost = new URL(originHeader).host.toLowerCase();
+          if (originHost !== hostHeader.trim().toLowerCase()) {
+            return reply
+              .code(403)
+              .send({ error: 'Origem da requisição não corresponde ao host.' });
+          }
+        } catch {
+          return reply.code(403).send({ error: 'Cabeçalho Origin inválido.' });
+        }
       }
     }
   });
@@ -136,7 +178,7 @@ export async function buildApp(
 
   // Rotas de domínio
   registerAuthRoutes(app, dbCtx.db, config, {
-    loginRateLimiter: options?.loginRateLimiter,
+    loginRateLimiter: sharedLoginRateLimiter,
   });
   registerAccountRoutes(app, dbCtx.db);
   registerAlertRoutes(app, dbCtx.db, { fetchImpl: options?.alertsFetch });
@@ -148,10 +190,12 @@ export async function buildApp(
   registerBudgetRoutes(app, dbCtx.db);
   registerGoalRoutes(app, dbCtx.db);
   registerDashboardRoutes(app, dbCtx.db);
-  registerDataRoutes(app, dbCtx.db, dbCtx.sqlite, config);
+  registerDataRoutes(app, dbCtx.db, dbCtx.sqlite, config, {
+    loginRateLimiter: sharedLoginRateLimiter,
+  });
   registerMcpManagementRoutes(app, dbCtx.db, config);
   registerMcpHttpRoutes(app, dbCtx.db, config, {
-    loginRateLimiter: options?.loginRateLimiter,
+    loginRateLimiter: sharedLoginRateLimiter,
   });
 
   // Servir build estático do frontend (SPA/PWA) em produção

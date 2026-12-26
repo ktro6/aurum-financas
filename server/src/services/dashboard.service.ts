@@ -552,6 +552,9 @@ export function buildDashboardData(
   const seenInstallmentDates = new Set<string>();
   const recentRows: Array<typeof transactions.$inferSelect> = [];
   for (const tx of sortedByRealDate) {
+    if (tx.type === 'debt_payment' && tx.status !== 'paid') {
+      continue;
+    }
     if (
       tx.installmentGroupId &&
       (tx.installmentNumber ?? 1) > 1 &&

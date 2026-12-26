@@ -78,6 +78,33 @@ export function resolveUpdatedTransactionBilling(
       throw new Error('Cartão de crédito não encontrado.');
     }
 
+    if (existing.type === 'card_payment') {
+      const nextAccountId =
+        patch.accountId !== undefined ? patch.accountId : existing.accountId;
+      if (!nextAccountId) {
+        throw new Error(
+          'O pagamento de fatura deve permanecer vinculado a uma conta de pagamento.'
+        );
+      }
+      const nextBillingMonth =
+        patch.billingMonth !== undefined && patch.billingMonth !== null
+          ? patch.billingMonth
+          : existing.billingMonth ||
+            calculateBillingMonth(
+              nextDate,
+              targetCard.closingDay,
+              targetCard.dueDay
+            );
+
+      return {
+        nextDate,
+        nextCardId,
+        nextAccountId,
+        nextBillingMonth,
+        nextCompetenceMonth: nextBillingMonth,
+      };
+    }
+
     let nextBillingMonth: string;
     if (patch.billingMonth !== undefined && patch.billingMonth !== null) {
       nextBillingMonth = patch.billingMonth;

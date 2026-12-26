@@ -19,7 +19,10 @@ import {
   transactions,
 } from '../db/schema.js';
 import { requireAuth } from '../middleware/auth.js';
-import { isObligationMovement } from './obligations.routes.js';
+import {
+  hasAnyObligationPaymentLink,
+  isObligationMovement,
+} from './obligations.routes.js';
 import { resolveUpdatedTransactionBilling } from '../services/card.service.js';
 import { buildInstallmentTransactions } from '../services/installment.service.js';
 import {
@@ -474,6 +477,28 @@ export function registerTransactionRoutes(
       }
 
       const nextStatus = parsed.data.status ?? existing.status;
+      const nextDestinationAccountId =
+        parsed.data.destinationAccountId !== undefined
+          ? parsed.data.destinationAccountId
+          : existing.destinationAccountId;
+
+      if (existing.type === 'transfer') {
+        if (!resolved.nextAccountId || !nextDestinationAccountId) {
+          return reply.code(400).send({
+            error: 'Transferências exigem conta de origem e conta de destino.',
+          });
+        }
+        if (resolved.nextAccountId === nextDestinationAccountId) {
+          return reply.code(400).send({
+            error: 'A conta de origem e destino devem ser diferentes.',
+          });
+        }
+      } else if (!resolved.nextAccountId && !resolved.nextCardId) {
+        return reply.code(400).send({
+          error:
+            'O lançamento deve permanecer vinculado a uma conta ou a um cartão de crédito.',
+        });
+      }
 
       db.update(transactions)
         .set({
@@ -486,10 +511,7 @@ export function registerTransactionRoutes(
           paidAt:
             nextStatus === 'paid' ? existing.paidAt || resolved.nextDate : null,
           accountId: resolved.nextAccountId,
-          destinationAccountId:
-            parsed.data.destinationAccountId !== undefined
-              ? parsed.data.destinationAccountId
-              : existing.destinationAccountId,
+          destinationAccountId: nextDestinationAccountId,
           creditCardId: resolved.nextCardId,
           categoryId:
             parsed.data.categoryId !== undefined
@@ -532,8 +554,20 @@ export function registerTransactionRoutes(
         return reply.code(404).send({ error: 'Lançamento não encontrado.' });
       }
 
+      const statusParsed = z
+        .object({
+          status: z.enum(['paid', 'pending']).optional(),
+        })
+        .safeParse(request.body ?? {});
+      if (!statusParsed.success) {
+        return reply.code(400).send({
+          error:
+            statusParsed.error.issues[0]?.message || 'Status inválido.',
+        });
+      }
+
       const nextStatus: 'paid' | 'pending' =
-        request.body?.status ??
+        statusParsed.data.status ??
         (existing.status === 'paid' ? 'pending' : 'paid');
 
       db.update(transactions)
@@ -566,14 +600,36 @@ export function registerTransactionRoutes(
         .from(transactions)
         .where(eq(transactions.id, request.params.id))
         .get();
-      if (existing && (existing.type === "debt_payment" || isObligationMovement(db, existing.id))) {
-        return reply.code(409).send({ error: "Gerencie esse pagamento em Dívidas e compromissos." });
+      if (
+        existing &&
+        (existing.type === 'debt_payment' ||
+          hasAnyObligationPaymentLink(db, [existing.id]))
+      ) {
+        return reply
+          .code(409)
+          .send({ error: 'Gerencie esse pagamento em Dívidas e compromissos.' });
       }
       if (!existing) {
         return reply.code(404).send({ error: 'Lançamento não encontrado.' });
       }
 
       if (request.query.scope === 'group' && existing.installmentGroupId) {
+        const groupRows = db
+          .select({ id: transactions.id, type: transactions.type })
+          .from(transactions)
+          .where(eq(transactions.installmentGroupId, existing.installmentGroupId))
+          .all();
+        if (
+          groupRows.some((r) => r.type === 'debt_payment') ||
+          hasAnyObligationPaymentLink(
+            db,
+            groupRows.map((r) => r.id)
+          )
+        ) {
+          return reply.code(409).send({
+            error: 'Gerencie esse pagamento em Dívidas e compromissos.',
+          });
+        }
         db.delete(transactions)
           .where(eq(transactions.installmentGroupId, existing.installmentGroupId))
           .run();

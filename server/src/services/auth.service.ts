@@ -9,8 +9,10 @@ import {
   creditCards,
   goals,
   importBatches,
+  mcpOauthCodes,
   mcpOauthTokens,
   mcpTokens,
+  obligations,
   recurringRules,
   sessions,
   transactions,
@@ -259,6 +261,7 @@ export async function changeUserPassword(
       .set({ revokedAt: nowIso })
       .where(and(eq(mcpOauthTokens.userId, userId), isNull(mcpOauthTokens.revokedAt)))
       .run();
+    tx.delete(mcpOauthCodes).where(eq(mcpOauthCodes.userId, userId)).run();
   });
 }
 
@@ -301,6 +304,7 @@ export function deleteFamilyUser(
       transactions,
       budgets,
       goals,
+      obligations,
     ] as const;
 
     for (const table of householdTables) {

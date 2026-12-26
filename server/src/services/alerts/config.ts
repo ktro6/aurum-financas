@@ -285,6 +285,7 @@ const BLOCKED_METADATA_HOSTS = new Set([
   'metadata.google.internal',
   'metadata.goog',
   'metadata.aws.internal',
+  'metadata.azure.com',
 ]);
 
 function expandIpv6Groups(rawIp: string): number[] | null {
@@ -324,9 +325,13 @@ function isBlockedIpv4(ip: string): boolean {
   if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
     return true;
   }
-  const [a, b] = octets;
+  const [a, b, c, d] = octets;
   // Unspecified 0.0.0.0/8
   if (a === 0) return true;
+  // Carrier-grade NAT / Alibaba Cloud metadata (100.100.100.200 in 100.64.0.0/10)
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  // Azure WireServer
+  if (a === 168 && b === 63 && c === 129 && d === 16) return true;
   // Link-local & cloud metadata (AWS/GCP/Azure 169.254.169.254, ECS 169.254.170.2)
   if (a === 169 && b === 254) return true;
   return false;
@@ -338,10 +343,30 @@ export function isBlockedWebhookIp(rawIp: string): boolean {
     return isBlockedIpv4(cleaned);
   }
   const groups = expandIpv6Groups(cleaned);
-  if (!groups) return false;
+  if (!groups) {
+    return net.isIPv6(cleaned);
+  }
 
   // Unspecified ::/128
   if (groups.every((g) => g === 0)) return true;
+
+  // Deprecated IPv4-compatible IPv6 ::/96 (e.g., ::169.254.169.254)
+  if (
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0
+  ) {
+    const a = (groups[6] >> 8) & 0xff;
+    const b = groups[6] & 0xff;
+    const c = (groups[7] >> 8) & 0xff;
+    const d = groups[7] & 0xff;
+    // Allow IPv6 loopback ::1 intentionally for local self-hosted integrations
+    if (a === 0 && b === 0 && c === 0 && d === 1) return false;
+    return isBlockedIpv4(`${a}.${b}.${c}.${d}`);
+  }
 
   // IPv4-mapped IPv6 ::ffff:0:0/96 (also catches ::ffff:a9fe:a9fe from WHATWG URL)
   if (
@@ -358,6 +383,29 @@ export function isBlockedWebhookIp(rawIp: string): boolean {
     const d = groups[7] & 0xff;
     return isBlockedIpv4(`${a}.${b}.${c}.${d}`);
   }
+
+  // NAT64 well-known (64:ff9b::/96) and local-use (64:ff9b:1::/48)
+  if (groups[0] === 0x0064 && groups[1] === 0xff9b) {
+    const a = (groups[6] >> 8) & 0xff;
+    const b = groups[6] & 0xff;
+    const c = (groups[7] >> 8) & 0xff;
+    const d = groups[7] & 0xff;
+    if (groups[2] === 1 || isBlockedIpv4(`${a}.${b}.${c}.${d}`)) {
+      return true;
+    }
+  }
+
+  // 6to4 (2002::/16) embedding an IPv4 address in groups 1-2
+  if (groups[0] === 0x2002) {
+    const a = (groups[1] >> 8) & 0xff;
+    const b = groups[1] & 0xff;
+    const c = (groups[2] >> 8) & 0xff;
+    const d = groups[2] & 0xff;
+    if (isBlockedIpv4(`${a}.${b}.${c}.${d}`)) return true;
+  }
+
+  // Teredo (2001:0000::/32)
+  if (groups[0] === 0x2001 && groups[1] === 0x0000) return true;
 
   // Link-local fe80::/10
   if ((groups[0] & 0xffc0) === 0xfe80) return true;
@@ -397,7 +445,7 @@ export function validateGenericWebhookUrl(rawUrl: string): string {
       'Não inclua usuário/senha na URL do webhook; utilize o campo Segredo HMAC.'
     );
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
   if (BLOCKED_METADATA_HOSTS.has(host) || isBlockedWebhookIp(host)) {
     throw new DueAlertConfigError(
       'Endereço de metadata/link-local bloqueado por segurança.'

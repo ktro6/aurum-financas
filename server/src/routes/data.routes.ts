@@ -14,6 +14,10 @@ import type { AppDatabase } from '../db/index.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
 import { verifyCredentials } from '../services/auth.service.js';
 import {
+  createLoginRateLimiter,
+  type LoginRateLimiter,
+} from '../services/rate-limit.service.js';
+import {
   AutoBackupError,
   getAutoBackupStatus,
   readAutoBackupSnapshotFile,
@@ -72,8 +76,10 @@ export function registerDataRoutes(
   app: FastifyInstance,
   db: AppDatabase,
   sqlite: Database.Database,
-  config: AppConfig
+  config: AppConfig,
+  options?: { loginRateLimiter?: LoginRateLimiter }
 ): void {
+  const loginRateLimiter = options?.loginRateLimiter ?? createLoginRateLimiter();
   app.post(
     '/api/data/import/preview',
     { bodyLimit: 15 * 1024 * 1024 },
@@ -319,14 +325,31 @@ export function registerDataRoutes(
         });
       }
 
-      const verified = await verifyCredentials(
-        db,
-        admin.email,
-        parsed.data.password
-      );
+      const reservation = loginRateLimiter.reserve(request.ip, admin.email);
+      if (!reservation.allowed) {
+        return reply
+          .code(429)
+          .header('Retry-After', String(reservation.retryAfterSeconds))
+          .send({
+            error: `Muitas tentativas de confirmação de senha. Aguarde ${reservation.retryAfterSeconds}s e tente novamente.`,
+          });
+      }
+
+      let verified;
+      try {
+        verified = await verifyCredentials(
+          db,
+          admin.email,
+          parsed.data.password
+        );
+      } finally {
+        reservation.release();
+      }
       if (!verified) {
+        loginRateLimiter.recordFailure(request.ip, admin.email);
         return reply.code(401).send({ error: 'Senha incorreta.' });
       }
+      loginRateLimiter.reset(request.ip, admin.email);
 
       try {
         return resetFinancialData(db, sqlite, config, admin.id);
@@ -367,7 +390,8 @@ export function registerDataRoutes(
         return { ok: true, restored };
       } catch (err) {
         if (err instanceof BackupRestoreError) {
-          return reply.code(400).send({ error: err.message });
+          const status = err.message.includes('SQLite (.db)') ? 409 : 400;
+          return reply.code(status).send({ error: err.message });
         }
         throw err;
       }

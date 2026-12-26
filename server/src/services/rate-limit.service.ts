@@ -23,6 +23,8 @@ export class LoginRateLimiter {
   private readonly now: () => number;
   private readonly ipBuckets = new Map<string, number[]>();
   private readonly ipEmailBuckets = new Map<string, number[]>();
+  private readonly ipInFlight = new Map<string, number>();
+  private readonly ipEmailInFlight = new Map<string, number>();
 
   constructor(options: LoginRateLimitOptions = {}) {
     this.windowMs = Math.max(1000, options.windowMs ?? DEFAULT_WINDOW_MS);
@@ -72,7 +74,8 @@ export class LoginRateLimiter {
     buckets: Map<string, number[]>,
     key: string,
     timestamp: number,
-    cutoff: number
+    cutoff: number,
+    maxForBucket: number
   ): void {
     const active = this.pruneBucket(buckets, key, cutoff);
     if (!buckets.has(key) && buckets.size >= this.maxTrackedKeys) {
@@ -80,9 +83,16 @@ export class LoginRateLimiter {
         this.pruneBucket(buckets, existingKey, cutoff);
       }
       if (buckets.size >= this.maxTrackedKeys) {
-        const oldestKey = buckets.keys().next().value;
-        if (oldestKey !== undefined) {
-          buckets.delete(oldestKey);
+        let evictKey: string | undefined;
+        for (const [k, list] of buckets.entries()) {
+          if (list.length < maxForBucket) {
+            evictKey = k;
+            break;
+          }
+        }
+        const fallbackKey = evictKey ?? buckets.keys().next().value;
+        if (fallbackKey !== undefined) {
+          buckets.delete(fallbackKey);
         }
       }
     }
@@ -102,13 +112,23 @@ export class LoginRateLimiter {
       ipEmailKey,
       cutoff
     );
+    const ipPending = this.ipInFlight.get(ipKey) ?? 0;
+    const ipEmailPending = this.ipEmailInFlight.get(ipEmailKey) ?? 0;
 
     const retryCandidates: number[] = [];
-    if (ipAttempts.length >= this.maxAttemptsPerIp) {
-      retryCandidates.push(ipAttempts[0] + this.windowMs - current);
+    if (ipAttempts.length + ipPending >= this.maxAttemptsPerIp) {
+      retryCandidates.push(
+        ipAttempts.length > 0
+          ? ipAttempts[0] + this.windowMs - current
+          : 1000
+      );
     }
-    if (ipEmailAttempts.length >= this.maxAttemptsPerIpEmail) {
-      retryCandidates.push(ipEmailAttempts[0] + this.windowMs - current);
+    if (ipEmailAttempts.length + ipEmailPending >= this.maxAttemptsPerIpEmail) {
+      retryCandidates.push(
+        ipEmailAttempts.length > 0
+          ? ipEmailAttempts[0] + this.windowMs - current
+          : 1000
+      );
     }
 
     if (retryCandidates.length > 0) {
@@ -122,15 +142,56 @@ export class LoginRateLimiter {
     return { allowed: true };
   }
 
+  reserve(
+    ip: string,
+    email: string
+  ):
+    | { allowed: true; release: () => void }
+    | { allowed: false; retryAfterSeconds: number } {
+    const decision = this.check(ip, email);
+    if (!decision.allowed) return decision;
+
+    const ipKey = this.normalizeIp(ip);
+    const ipEmailKey = this.buildIpEmailKey(ip, email);
+    this.ipInFlight.set(ipKey, (this.ipInFlight.get(ipKey) ?? 0) + 1);
+    this.ipEmailInFlight.set(
+      ipEmailKey,
+      (this.ipEmailInFlight.get(ipEmailKey) ?? 0) + 1
+    );
+
+    let released = false;
+    return {
+      allowed: true,
+      release: () => {
+        if (released) return;
+        released = true;
+        const nextIp = (this.ipInFlight.get(ipKey) ?? 1) - 1;
+        if (nextIp <= 0) this.ipInFlight.delete(ipKey);
+        else this.ipInFlight.set(ipKey, nextIp);
+
+        const nextIpEmail = (this.ipEmailInFlight.get(ipEmailKey) ?? 1) - 1;
+        if (nextIpEmail <= 0) this.ipEmailInFlight.delete(ipEmailKey);
+        else this.ipEmailInFlight.set(ipEmailKey, nextIpEmail);
+      },
+    };
+  }
+
   recordFailure(ip: string, email: string): void {
     const current = this.now();
     const cutoff = current - this.windowMs;
-    this.pushAttempt(this.ipBuckets, this.normalizeIp(ip), current, cutoff);
+    this.pushAttempt(
+      this.ipBuckets,
+      this.normalizeIp(ip),
+      current,
+      cutoff,
+      this.maxAttemptsPerIp
+    );
     this.pushAttempt(
       this.ipEmailBuckets,
       this.buildIpEmailKey(ip, email),
       current,
-      cutoff
+      cutoff,
+      this.maxAttemptsPerIpEmail
     );
   }
 

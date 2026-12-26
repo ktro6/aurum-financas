@@ -95,21 +95,26 @@ export function registerAuthRoutes(
         .send({ error: parsed.error.issues[0]?.message || 'Dados inválidos' });
     }
 
-    const rateDecision = loginRateLimiter.check(request.ip, parsed.data.email);
-    if (!rateDecision.allowed) {
+    const reservation = loginRateLimiter.reserve(request.ip, parsed.data.email);
+    if (!reservation.allowed) {
       return reply
         .code(429)
-        .header('Retry-After', String(rateDecision.retryAfterSeconds))
+        .header('Retry-After', String(reservation.retryAfterSeconds))
         .send({
-          error: `Muitas tentativas de login. Aguarde ${formatRetryWait(rateDecision.retryAfterSeconds)} e tente novamente.`,
+          error: `Muitas tentativas de login. Aguarde ${formatRetryWait(reservation.retryAfterSeconds)} e tente novamente.`,
         });
     }
 
-    const user = await verifyCredentials(
-      db,
-      parsed.data.email,
-      parsed.data.password
-    );
+    let user;
+    try {
+      user = await verifyCredentials(
+        db,
+        parsed.data.email,
+        parsed.data.password
+      );
+    } finally {
+      reservation.release();
+    }
     if (!user) {
       loginRateLimiter.recordFailure(request.ip, parsed.data.email);
       return reply.code(401).send({ error: 'E-mail ou senha incorretos.' });

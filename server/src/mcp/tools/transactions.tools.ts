@@ -17,7 +17,10 @@ import {
   creditCards,
   transactions,
 } from '../../db/schema.js';
-import { isObligationMovement } from '../../routes/obligations.routes.js';
+import {
+  hasAnyObligationPaymentLink,
+  isObligationMovement,
+} from '../../routes/obligations.routes.js';
 import { enrichTransactions } from '../../routes/transactions.routes.js';
 import { resolveUpdatedTransactionBilling } from '../../services/card.service.js';
 import { buildInstallmentTransactions } from '../../services/installment.service.js';
@@ -187,7 +190,9 @@ export function registerTransactionTools(
         .from(transactions)
         .where(eq(transactions.id, args.id))
         .get();
-      if (!row) throw new ToolUserError('Lançamento não encontrado.');
+      if (!row || (row.type === 'debt_payment' && row.status !== 'paid')) {
+        throw new ToolUserError('Lançamento não encontrado.');
+      }
       const enriched = enrichTransactions(db, [row])[0];
       return {
         transaction: {
@@ -483,6 +488,27 @@ export function registerTransactionTools(
       }
 
       const nextStatus = parsed.data.status ?? existing.status;
+      const nextDestinationAccountId =
+        parsed.data.destinationAccountId !== undefined
+          ? parsed.data.destinationAccountId
+          : existing.destinationAccountId;
+
+      if (existing.type === 'transfer') {
+        if (!resolved.nextAccountId || !nextDestinationAccountId) {
+          throw new ToolUserError(
+            'Transferências exigem conta de origem e conta de destino.'
+          );
+        }
+        if (resolved.nextAccountId === nextDestinationAccountId) {
+          throw new ToolUserError(
+            'A conta de origem e destino devem ser diferentes.'
+          );
+        }
+      } else if (!resolved.nextAccountId && !resolved.nextCardId) {
+        throw new ToolUserError(
+          'O lançamento deve permanecer vinculado a uma conta ou a um cartão de crédito.'
+        );
+      }
 
       db.update(transactions)
         .set({
@@ -495,10 +521,7 @@ export function registerTransactionTools(
           paidAt:
             nextStatus === 'paid' ? existing.paidAt || resolved.nextDate : null,
           accountId: resolved.nextAccountId,
-          destinationAccountId:
-            parsed.data.destinationAccountId !== undefined
-              ? parsed.data.destinationAccountId
-              : existing.destinationAccountId,
+          destinationAccountId: nextDestinationAccountId,
           creditCardId: resolved.nextCardId,
           categoryId:
             parsed.data.categoryId !== undefined
@@ -592,7 +615,7 @@ export function registerTransactionTools(
       if (!existing) throw new ToolUserError('Lançamento não encontrado.');
       if (
         existing.type === 'debt_payment' ||
-        isObligationMovement(db, existing.id)
+        hasAnyObligationPaymentLink(db, [existing.id])
       ) {
         throw new ToolUserError(
           'Este pagamento está vinculado a um compromisso. Use reverse_obligation_payment.'
@@ -600,6 +623,22 @@ export function registerTransactionTools(
       }
 
       if (args.scope === 'group' && existing.installmentGroupId) {
+        const groupRows = db
+          .select({ id: transactions.id, type: transactions.type })
+          .from(transactions)
+          .where(eq(transactions.installmentGroupId, existing.installmentGroupId))
+          .all();
+        if (
+          groupRows.some((r) => r.type === 'debt_payment') ||
+          hasAnyObligationPaymentLink(
+            db,
+            groupRows.map((r) => r.id)
+          )
+        ) {
+          throw new ToolUserError(
+            'Este pagamento está vinculado a um compromisso. Use reverse_obligation_payment.'
+          );
+        }
         const res = db
           .delete(transactions)
           .where(eq(transactions.installmentGroupId, existing.installmentGroupId))

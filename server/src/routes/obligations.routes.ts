@@ -27,6 +27,24 @@ export function isObligationMovement(db: AppDatabase, id: string) {
   return Boolean(db.select().from(obligationPayments).where(and(eq(obligationPayments.transactionId, id), active)).get());
 }
 
+export function hasAnyObligationPaymentLink(db: AppDatabase, ids: string[]): boolean {
+  if (ids.length === 0) return false;
+  for (let i = 0; i < ids.length; i += 200) {
+    const slice = ids.slice(i, i + 200);
+    if (
+      db
+        .select({ id: obligationPayments.id })
+        .from(obligationPayments)
+        .where(inArray(obligationPayments.transactionId, slice))
+        .limit(1)
+        .get()
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 class InvalidPayment extends Error {}
 
 export function registerObligationRoutes(app: FastifyInstance, db: AppDatabase) {

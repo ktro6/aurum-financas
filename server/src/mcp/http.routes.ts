@@ -127,9 +127,9 @@ function renderOAuthConsentHtml(params: {
     }
   })();
 
-  const scopeCheckboxes = MCP_SCOPES.map((scope) => {
+  const scopeCheckboxes = params.requestedScopes.map((scope) => {
     const meta = MCP_SCOPE_META[scope];
-    const checked = params.requestedScopes.includes(scope) ? 'checked' : '';
+    const checked = 'checked';
     const riskColor =
       meta.risk === 'high'
         ? '#f87171'
@@ -340,6 +340,10 @@ export function registerMcpHttpRoutes(
   const oauthTokenLimiter = new SlidingWindowRateLimiter({
     windowMs: 15 * 60 * 1000,
     maxRequests: 40,
+  });
+  const oauthRevokeLimiter = new SlidingWindowRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 60,
   });
 
   // =========================================================================
@@ -731,15 +735,20 @@ export function registerMcpHttpRoutes(
             return renderLoginError('Informe e-mail e senha válidos.', 400);
           }
 
-          const rateDecision = loginRateLimiter.check(request.ip, email);
-          if (!rateDecision.allowed) {
+          const reservation = loginRateLimiter.reserve(request.ip, email);
+          if (!reservation.allowed) {
             return renderLoginError(
-              `Muitas tentativas de login. Aguarde ${rateDecision.retryAfterSeconds}s e tente novamente.`,
+              `Muitas tentativas de login. Aguarde ${reservation.retryAfterSeconds}s e tente novamente.`,
               429
             );
           }
 
-          const verified = await verifyCredentials(db, email, password);
+          let verified;
+          try {
+            verified = await verifyCredentials(db, email, password);
+          } finally {
+            reservation.release();
+          }
           if (!verified) {
             loginRateLimiter.recordFailure(request.ip, email);
             return renderLoginError('E-mail ou senha incorretos.', 401);
@@ -764,7 +773,10 @@ export function registerMcpHttpRoutes(
           : typeof rawApproved === 'string'
             ? [rawApproved]
             : [];
-        const approvedScopes = parseStrictScopes(approvedList);
+        const allowedScopeSet = new Set(validated.scopes);
+        const approvedScopes = parseStrictScopes(approvedList).filter((s) =>
+          allowedScopeSet.has(s)
+        );
         if (approvedScopes.length === 0) {
           const nextNonce = crypto.randomBytes(24).toString('base64url');
           const nextCsrf = createConsentCsrfToken(
@@ -890,6 +902,7 @@ export function registerMcpHttpRoutes(
               );
             }
 
+            const origin = resolvePublicOrigin(request, config);
             const tokenResponse = exchangeAuthorizationCode(db, config.appSecret, {
               code,
               clientId,
@@ -897,6 +910,7 @@ export function registerMcpHttpRoutes(
               redirectUri,
               codeVerifier,
               resource,
+              expectedResource: `${origin}/mcp`,
             });
 
             return reply
@@ -963,20 +977,39 @@ export function registerMcpHttpRoutes(
         if (!mcpEnabled || !oauthEnabled) {
           return reply.code(404).send({ error: 'OAuth MCP desabilitado.' });
         }
+        if (!isHostAllowed(request, config)) {
+          return reply.code(403).send({ error: 'Host não permitido pela política MCP.' });
+        }
         applyMcpCorsHeaders(request, reply, config, 'POST, OPTIONS');
+
+        const limit = oauthRevokeLimiter.consume(request.ip);
+        if (!limit.allowed) {
+          return reply
+            .code(429)
+            .header('Retry-After', String(limit.retryAfterSeconds))
+            .send({
+              error: 'slow_down',
+              error_description: 'Muitas requisições ao endpoint de revogação.',
+            });
+        }
 
         const body =
           request.body && typeof request.body === 'object'
             ? (request.body as Record<string, string | string[] | undefined>)
             : {};
-        const raw =
-          typeof body.token === 'string'
-            ? body.token
-            : Array.isArray(body.token)
-              ? body.token[0]
-              : undefined;
+        const str = (k: string): string | undefined => {
+          const v = body[k];
+          return typeof v === 'string' ? v : Array.isArray(v) ? v[0] : undefined;
+        };
+        const raw = str('token');
+        const basic = extractBasicClientCredentials(request);
+        const clientId = basic.clientId || str('client_id') || undefined;
+        const clientSecret = basic.clientSecret || str('client_secret');
         if (raw) {
-          revokeOAuthRawToken(db, config.appSecret, raw);
+          revokeOAuthRawToken(db, config.appSecret, raw, {
+            clientId,
+            clientSecret,
+          });
         }
         return reply.code(200).header('Cache-Control', 'no-store').send({ ok: true });
       }
@@ -1065,6 +1098,7 @@ export function registerMcpHttpRoutes(
           ? request.headers['user-agent']
           : undefined,
       expectedResource: `${origin}/mcp`,
+      allowOauth: oauthEnabled,
     });
 
     if (!principal) {
@@ -1087,7 +1121,10 @@ export function registerMcpHttpRoutes(
     const tokenRateKey = principal.tokenId
       ? `tok:${principal.tokenId}`
       : `usr:${principal.user.id}`;
-    const tokenRate = mcpRateLimiter.consume(tokenRateKey);
+    const batchCost = Array.isArray(request.body)
+      ? Math.max(1, Math.min(100, request.body.length))
+      : 1;
+    const tokenRate = mcpRateLimiter.consume(tokenRateKey, batchCost);
     if (!tokenRate.allowed) {
       return reply
         .code(429)

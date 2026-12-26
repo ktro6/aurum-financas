@@ -251,6 +251,11 @@ export function runAutoBackupSnapshot(
   const state = getAutoBackupState(db);
 
   fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+  try {
+    fs.chmodSync(backupDir, 0o700);
+  } catch {
+    // Ignora em sistemas de arquivos sem chmod POSIX (Windows)
+  }
   const filename = pickUniqueSnapshotFilename(backupDir, now);
   const finalPath = path.join(backupDir, filename);
   const tmpPath = path.join(
@@ -261,16 +266,16 @@ export function runAutoBackupSnapshot(
   try {
     const escaped = tmpPath.replace(/'/g, "''");
     sqlite.exec(`VACUUM INTO '${escaped}'`);
+    try {
+      fs.chmodSync(tmpPath, 0o600);
+    } catch {
+      // Ignora em sistemas de arquivos sem chmod POSIX (Windows)
+    }
     const stat = fs.statSync(tmpPath);
     if (stat.size <= 0) {
       throw new AutoBackupError('Snapshot gerado está vazio.');
     }
     fs.renameSync(tmpPath, finalPath);
-    try {
-      fs.chmodSync(finalPath, 0o600);
-    } catch {
-      // Ignora em sistemas de arquivos sem chmod POSIX (Windows)
-    }
 
     const removed = enforceBackupRetention(backupDir, autoCfg.retentionCount);
     const createdAt = now.toISOString();
@@ -345,9 +350,13 @@ export function getAutoBackupStatus(
     backupDir: options?.includeSnapshots ? backupDir : null,
     lastBackupAt: state.lastBackupAt,
     lastBackupSource: state.lastBackupSource,
-    lastBackupFilename: state.lastBackupFilename,
+    lastBackupFilename: options?.includeSnapshots ? state.lastBackupFilename : null,
     lastBackupSizeBytes: state.lastBackupSizeBytes,
-    lastError: state.lastError,
+    lastError: options?.includeSnapshots
+      ? state.lastError
+      : state.lastError
+        ? 'Falha ao executar backup automático. Consulte o administrador.'
+        : null,
     lastErrorAt: state.lastErrorAt,
     daysSinceLastBackup,
     isStale,
@@ -370,6 +379,10 @@ export function readAutoBackupSnapshotFile(
     throw new AutoBackupError('Caminho de snapshot inválido.');
   }
   if (!fs.existsSync(target)) return null;
+  const lst = fs.lstatSync(target);
+  if (!lst.isFile()) {
+    throw new AutoBackupError('Caminho de snapshot inválido.');
+  }
   return fs.readFileSync(target);
 }
 

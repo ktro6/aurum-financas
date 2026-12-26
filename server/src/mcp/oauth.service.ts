@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, desc, eq, isNull, lt } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, lt } from 'drizzle-orm';
 import {
   MCP_SCOPES,
   type McpOauthConnectionItem,
@@ -29,6 +29,8 @@ const ACCESS_TOKEN_TTL_SECONDS = 3600; // 1 hora
 const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 dias
 const CONSENT_CSRF_TTL_MS = 15 * 60 * 1000; // 15 minutos
 const CODE_CHALLENGE_RE = /^[A-Za-z0-9_-]{43,128}$/;
+const MAX_OAUTH_CLIENTS = 1000;
+const MAX_REDIRECT_URIS_SERIALIZED_BYTES = 8192;
 
 export class OAuthError extends Error {
   readonly code: string;
@@ -155,6 +157,22 @@ export function registerOAuthClient(
       validatedUris.push(check.normalized);
     }
   }
+  const serializedUris = JSON.stringify(validatedUris);
+  if (Buffer.byteLength(serializedUris, 'utf8') > MAX_REDIRECT_URIS_SERIALIZED_BYTES) {
+    throw new OAuthError(
+      'invalid_redirect_uri',
+      'Tamanho total das redirect_uris excede o limite permitido.'
+    );
+  }
+
+  const totalClients = db.select({ total: count() }).from(mcpOauthClients).get();
+  if (totalClients && totalClients.total >= MAX_OAUTH_CLIENTS) {
+    throw new OAuthError(
+      'temporarily_unavailable',
+      'Limite de clientes OAuth registrados atingido.',
+      503
+    );
+  }
 
   const clientNameRaw =
     typeof input.client_name === 'string' && input.client_name.trim()
@@ -208,7 +226,7 @@ export function registerOAuthClient(
       clientId,
       clientSecretHash,
       clientName: clientNameRaw,
-      redirectUris: JSON.stringify(validatedUris),
+      redirectUris: serializedUris,
       grantTypes: JSON.stringify(grantTypes),
       tokenEndpointAuthMethod: requestedAuthMethod,
       scope: scopeStr,
@@ -296,7 +314,17 @@ export function validateAuthorizeRequest(
     );
   }
 
-  const requestedScopes = parseScopeString(params.scope);
+  const clientAllowedScopes = new Set(parseScopeString(client.scope));
+  const rawRequestedScopes = parseScopeString(params.scope);
+  const requestedScopes = rawRequestedScopes.filter((s) =>
+    clientAllowedScopes.has(s)
+  );
+  if (requestedScopes.length === 0) {
+    throw new OAuthError(
+      'invalid_scope',
+      'Os escopos solicitados não são permitidos para este cliente.'
+    );
+  }
   const resource =
     typeof params.resource === 'string' && params.resource.trim()
       ? params.resource.trim().slice(0, 512)
@@ -395,6 +423,7 @@ export function exchangeAuthorizationCode(
     redirectUri: string;
     codeVerifier: string;
     resource?: string;
+    expectedResource?: string;
   }
 ): {
   access_token: string;
@@ -439,8 +468,22 @@ export function exchangeAuthorizationCode(
         };
       }
 
+      if (codeRow.expiresAt < nowIso) {
+        return {
+          ok: false,
+          error: new OAuthError('invalid_grant', 'Código de autorização expirado.'),
+        };
+      }
+
+      if (codeRow.clientId !== client.clientId) {
+        return {
+          ok: false,
+          error: new OAuthError('invalid_grant', 'client_id não corresponde ao código.'),
+        };
+      }
+
       // Defesa RFC 6749 §10.5 contra reutilização de authorization_code:
-      // commita a revogação dos tokens emitidos antes de retornar o erro!
+      // executada apenas após validar validade/expiração e propriedade do client_id!
       if (codeRow.usedAt) {
         tx.update(mcpOauthTokens)
           .set({ revokedAt: nowIso })
@@ -461,20 +504,6 @@ export function exchangeAuthorizationCode(
         };
       }
 
-      if (codeRow.expiresAt < nowIso) {
-        return {
-          ok: false,
-          error: new OAuthError('invalid_grant', 'Código de autorização expirado.'),
-        };
-      }
-
-      if (codeRow.clientId !== client.clientId) {
-        return {
-          ok: false,
-          error: new OAuthError('invalid_grant', 'client_id não corresponde ao código.'),
-        };
-      }
-
       if (codeRow.redirectUri !== params.redirectUri) {
         return {
           ok: false,
@@ -482,11 +511,23 @@ export function exchangeAuthorizationCode(
         };
       }
 
-      if (codeRow.resource && params.resource && codeRow.resource !== params.resource) {
+      if (
+        codeRow.resource &&
+        params.resource &&
+        !isMatchingResourceUrl(params.resource, codeRow.resource)
+      ) {
         return {
           ok: false,
           error: new OAuthError('invalid_grant', 'resource não corresponde ao código.'),
         };
+      }
+      if (!codeRow.resource && params.resource && params.expectedResource) {
+        if (!isMatchingResourceUrl(params.resource, params.expectedResource)) {
+          return {
+            ok: false,
+            error: new OAuthError('invalid_target', 'resource inválido para este servidor MCP.'),
+          };
+        }
       }
 
       if (!verifyPkceS256(params.codeVerifier, codeRow.codeChallenge)) {
@@ -727,20 +768,74 @@ export function exchangeRefreshToken(
 export function revokeOAuthRawToken(
   db: AppDatabase,
   appSecret: string,
-  rawToken: string
+  rawToken: string,
+  options?: { clientId?: string; clientSecret?: string }
 ): void {
   if (!rawToken || rawToken.length > 512) return;
-  const hash = hashMcpSecret(rawToken.trim(), appSecret);
+  const trimmed = rawToken.trim();
+  if (
+    !trimmed.startsWith(OAUTH_ACCESS_PREFIX) &&
+    !trimmed.startsWith(OAUTH_REFRESH_PREFIX)
+  ) {
+    return;
+  }
+
+  let verifiedClientId: string | undefined;
+  if (options?.clientId) {
+    const client = getOAuthClient(db, options.clientId);
+    if (!client) return;
+    try {
+      verifyClientCredentials(client, appSecret, options.clientSecret);
+    } catch {
+      return;
+    }
+    verifiedClientId = client.clientId;
+  }
+
+  const hash = hashMcpSecret(trimmed, appSecret);
   const nowIso = new Date().toISOString();
 
-  db.update(mcpOauthTokens)
-    .set({ revokedAt: nowIso })
-    .where(and(eq(mcpOauthTokens.accessTokenHash, hash), isNull(mcpOauthTokens.revokedAt)))
-    .run();
+  if (trimmed.startsWith(OAUTH_ACCESS_PREFIX)) {
+    const existing = db
+      .select({ id: mcpOauthTokens.id, clientId: mcpOauthTokens.clientId, revokedAt: mcpOauthTokens.revokedAt })
+      .from(mcpOauthTokens)
+      .where(eq(mcpOauthTokens.accessTokenHash, hash))
+      .get();
+    if (!existing || existing.revokedAt) return;
+    const owner = getOAuthClient(db, existing.clientId);
+    if (
+      owner &&
+      owner.tokenEndpointAuthMethod !== 'none' &&
+      verifiedClientId !== owner.clientId
+    ) {
+      return;
+    }
+    if (verifiedClientId && existing.clientId !== verifiedClientId) return;
+    db.update(mcpOauthTokens)
+      .set({ revokedAt: nowIso })
+      .where(and(eq(mcpOauthTokens.id, existing.id), isNull(mcpOauthTokens.revokedAt)))
+      .run();
+    return;
+  }
 
+  const existing = db
+    .select({ id: mcpOauthTokens.id, clientId: mcpOauthTokens.clientId, revokedAt: mcpOauthTokens.revokedAt })
+    .from(mcpOauthTokens)
+    .where(eq(mcpOauthTokens.refreshTokenHash, hash))
+    .get();
+  if (!existing || existing.revokedAt) return;
+  const owner = getOAuthClient(db, existing.clientId);
+  if (
+    owner &&
+    owner.tokenEndpointAuthMethod !== 'none' &&
+    verifiedClientId !== owner.clientId
+  ) {
+    return;
+  }
+  if (verifiedClientId && existing.clientId !== verifiedClientId) return;
   db.update(mcpOauthTokens)
     .set({ revokedAt: nowIso })
-    .where(and(eq(mcpOauthTokens.refreshTokenHash, hash), isNull(mcpOauthTokens.revokedAt)))
+    .where(and(eq(mcpOauthTokens.id, existing.id), isNull(mcpOauthTokens.revokedAt)))
     .run();
 }
 
@@ -765,8 +860,19 @@ export function listOAuthConnections(
         .limit(100)
         .all();
 
+  const clientIds = Array.from(new Set(rows.map((r) => r.clientId)));
   const clientMap = new Map(
-    db.select().from(mcpOauthClients).all().map((c) => [c.clientId, c])
+    clientIds.length > 0
+      ? db
+          .select({
+            clientId: mcpOauthClients.clientId,
+            clientName: mcpOauthClients.clientName,
+          })
+          .from(mcpOauthClients)
+          .where(inArray(mcpOauthClients.clientId, clientIds))
+          .all()
+          .map((c) => [c.clientId, c])
+      : []
   );
 
   return rows.map((row) => {

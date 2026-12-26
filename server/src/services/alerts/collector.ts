@@ -266,9 +266,12 @@ function collectObligationAlerts(params: {
   db: AppDatabase;
   todayISO: string;
   endISO: string;
+  userId?: string;
 }): DueAlertItem[] {
-  const { db, todayISO, endISO } = params;
-  const allObligations = db.select().from(obligations).all();
+  const { db, todayISO, endISO, userId } = params;
+  const allObligations = userId
+    ? db.select().from(obligations).where(eq(obligations.userId, userId)).all()
+    : db.select().from(obligations).all();
   if (allObligations.length === 0) return [];
 
   const allInstallments = db.select().from(obligationInstallments).all();
@@ -351,6 +354,7 @@ export function collectDueAlerts(
   options?: {
     referenceDateISO?: string;
     config?: StoredDueAlertsConfig;
+    userId?: string;
   }
 ): DueAlertItem[] {
   const config = options?.config ?? getStoredDueAlertsConfig(db);
@@ -392,7 +396,14 @@ export function collectDueAlerts(
   }
 
   if (config.includeObligations) {
-    items.push(...collectObligationAlerts({ db, todayISO, endISO }));
+    items.push(
+      ...collectObligationAlerts({
+        db,
+        todayISO,
+        endISO,
+        userId: options?.userId,
+      })
+    );
   }
 
   return items
@@ -407,11 +418,16 @@ export function collectDueAlerts(
 
 export function buildActiveDueAlertsResponse(
   db: AppDatabase,
-  referenceDateISO = getTodayISO()
+  referenceDateISO = getTodayISO(),
+  options?: { userId?: string; includeDeliveries?: boolean }
 ): DueAlertsActiveResponse {
   const config = getStoredDueAlertsConfig(db);
   const state = getDueAlertsState(db);
-  const items = collectDueAlerts(db, { referenceDateISO, config });
+  const items = collectDueAlerts(db, {
+    referenceDateISO,
+    config,
+    userId: options?.userId,
+  });
 
   const counts = {
     total: items.length,
@@ -429,6 +445,7 @@ export function buildActiveDueAlertsResponse(
     items,
     counts,
     lastAutoCheckAt: state.lastAutoCheckAt,
-    recentDeliveries: state.recentDeliveries,
+    recentDeliveries:
+      options?.includeDeliveries === false ? [] : state.recentDeliveries,
   };
 }

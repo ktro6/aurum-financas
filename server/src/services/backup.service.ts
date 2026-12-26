@@ -408,8 +408,20 @@ export function restoreJsonBackup(
     }
   }
 
-  db.transaction((tx) => {
-    // Limpa na ordem reversa de dependências sem tocar em users/sessions
+  db.transaction(
+    (tx) => {
+      const existingObligation = tx
+        .select({ id: obligations.id })
+        .from(obligations)
+        .limit(1)
+        .get();
+      if (existingObligation) {
+        throw new BackupRestoreError(
+          'Use a restauração SQLite (.db) para preservar dívidas e quitações.'
+        );
+      }
+
+      // Limpa na ordem reversa de dependências sem tocar em users/sessions
     tx.delete(goalContributions).run();
     tx.delete(goals).run();
     tx.delete(budgets).run();
@@ -626,7 +638,9 @@ export function restoreJsonBackup(
         })
         .run();
     }
-  });
+    },
+    { behavior: 'immediate' }
+  );
 
   return {
     accounts: d.accounts.length,
@@ -724,18 +738,15 @@ export function resetFinancialData(
  * Gera um snapshot SQLite consistente e consolidado (incluindo WAL) via VACUUM INTO.
  */
 export function createSqliteBackupBuffer(sqlite: Database.Database): Buffer {
-  const tmpFile = path.join(
-    os.tmpdir(),
-    `aurum-backup-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.db`
-  );
-  const escaped = tmpFile.replace(/'/g, "''");
-
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aurum-backup-'));
   try {
+    fs.chmodSync(tmpDir, 0o700);
+    const tmpFile = path.join(tmpDir, `backup-${crypto.randomBytes(6).toString('hex')}.db`);
+    const escaped = tmpFile.replace(/'/g, "''");
     sqlite.exec(`VACUUM INTO '${escaped}'`);
+    fs.chmodSync(tmpFile, 0o600);
     return fs.readFileSync(tmpFile);
   } finally {
-    if (fs.existsSync(tmpFile)) {
-      fs.unlinkSync(tmpFile);
-    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }

@@ -25,7 +25,10 @@ export function registerAlertRoutes(
   app.get('/api/alerts/active', async (request, reply) => {
     const user = requireAuth(request, reply);
     if (!user) return;
-    return buildActiveDueAlertsResponse(db);
+    return buildActiveDueAlertsResponse(db, undefined, {
+      userId: user.id,
+      includeDeliveries: user.role === 'admin',
+    });
   });
 
   app.get('/api/alerts/config', async (request, reply) => {

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { and, desc, eq, inArray, isNull, lt } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, ne, or } from 'drizzle-orm';
 import {
   MCP_SCOPES,
   type McpAuditLogItem,
@@ -13,6 +13,7 @@ import type { AppDatabase } from '../db/index.js';
 import {
   mcpAuditLogs,
   mcpOauthClients,
+  mcpOauthCodes,
   mcpOauthTokens,
   mcpTokens,
   users,
@@ -213,6 +214,7 @@ export function revokeAllMcpAccessForUser(
     .set({ revokedAt: nowIso })
     .where(and(eq(mcpOauthTokens.userId, userId), isNull(mcpOauthTokens.revokedAt)))
     .run();
+  db.delete(mcpOauthCodes).where(eq(mcpOauthCodes.userId, userId)).run();
   return {
     revokedTokens: resPat.changes,
     revokedOauthTokens: resOauth.changes,
@@ -259,6 +261,7 @@ export function resolveBearerPrincipal(
     ipAddress?: string;
     userAgent?: string;
     expectedResource?: string;
+    allowOauth?: boolean;
   }
 ): McpPrincipal | null {
   const trimmed = rawToken.trim();
@@ -308,6 +311,7 @@ export function resolveBearerPrincipal(
   }
 
   if (trimmed.startsWith(OAUTH_ACCESS_PREFIX)) {
+    if (meta?.allowOauth === false) return null;
     const row = db
       .select()
       .from(mcpOauthTokens)
@@ -410,32 +414,35 @@ export function recordMcpAudit(
     ).toISOString();
     db.delete(mcpAuditLogs).where(lt(mcpAuditLogs.createdAt, cutoff)).run();
 
-    // Limita falhas de autenticação não autenticadas separadamente para impedir
-    // que um flood de Bearer inválido apague o histórico legítimo de tools/oauth
+    // Limita falhas de autenticação não autenticadas separadamente e exclui-as
+    // da cota global legítima para impedir que um flood apague o histórico de tools/oauth
     const authDeniedIds = db
       .select({ id: mcpAuditLogs.id })
       .from(mcpAuditLogs)
       .where(and(eq(mcpAuditLogs.method, 'auth'), eq(mcpAuditLogs.status, 'denied')))
       .orderBy(desc(mcpAuditLogs.createdAt))
+      .limit(5000)
+      .offset(MAX_AUTH_DENIED_AUDIT_ROWS)
       .all()
-      .slice(MAX_AUTH_DENIED_AUDIT_ROWS)
       .map((r) => r.id);
-    if (authDeniedIds.length > 0) {
+    for (let i = 0; i < authDeniedIds.length; i += 200) {
       db.delete(mcpAuditLogs)
-        .where(inArray(mcpAuditLogs.id, authDeniedIds))
+        .where(inArray(mcpAuditLogs.id, authDeniedIds.slice(i, i + 200)))
         .run();
     }
 
     const overflowIds = db
       .select({ id: mcpAuditLogs.id })
       .from(mcpAuditLogs)
+      .where(or(ne(mcpAuditLogs.method, 'auth'), ne(mcpAuditLogs.status, 'denied')))
       .orderBy(desc(mcpAuditLogs.createdAt))
+      .limit(5000)
+      .offset(MAX_AUDIT_ROWS)
       .all()
-      .slice(MAX_AUDIT_ROWS)
       .map((r) => r.id);
-    if (overflowIds.length > 0) {
+    for (let i = 0; i < overflowIds.length; i += 200) {
       db.delete(mcpAuditLogs)
-        .where(inArray(mcpAuditLogs.id, overflowIds))
+        .where(inArray(mcpAuditLogs.id, overflowIds.slice(i, i + 200)))
         .run();
     }
   } catch {
@@ -621,15 +628,22 @@ export class SlidingWindowRateLimiter {
     this.maxKeys = Math.max(100, options.maxKeys ?? 5000);
   }
 
-  consume(key: string): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
+  consume(
+    key: string,
+    cost = 1
+  ): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
+    const units = Math.max(1, Math.min(this.maxRequests, Math.floor(cost)));
     const now = Date.now();
     const cutoff = now - this.windowMs;
     const existing = this.buckets.get(key) ?? [];
     const active = existing.filter((ts) => ts > cutoff);
 
-    if (active.length >= this.maxRequests) {
+    if (active.length + units > this.maxRequests) {
       this.buckets.set(key, active);
-      const waitMs = Math.max(1000, active[0] + this.windowMs - now);
+      const waitMs =
+        active.length > 0
+          ? Math.max(1000, active[0] + this.windowMs - now)
+          : this.windowMs;
       return { allowed: false, retryAfterSeconds: Math.ceil(waitMs / 1000) };
     }
 
@@ -640,12 +654,20 @@ export class SlidingWindowRateLimiter {
         else this.buckets.set(k, kept);
       }
       if (this.buckets.size >= this.maxKeys) {
-        const oldest = this.buckets.keys().next().value;
-        if (oldest !== undefined) this.buckets.delete(oldest);
+        // Prioriza remover uma chave não-bloqueada para evitar resetar lockouts ativos
+        let evictKey: string | undefined;
+        for (const [k, list] of this.buckets.entries()) {
+          if (list.length < this.maxRequests) {
+            evictKey = k;
+            break;
+          }
+        }
+        const fallbackKey = evictKey ?? this.buckets.keys().next().value;
+        if (fallbackKey !== undefined) this.buckets.delete(fallbackKey);
       }
     }
 
-    active.push(now);
+    for (let i = 0; i < units; i++) active.push(now);
     this.buckets.set(key, active);
     return { allowed: true };
   }

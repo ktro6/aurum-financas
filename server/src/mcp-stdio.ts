@@ -15,13 +15,29 @@ async function main() {
   }
 
   const config = loadConfig();
+  if (!config.mcpEnabled) {
+    console.error(
+      '[aurum-mcp-stdio] Erro: servidor MCP desabilitado (MCP_ENABLED=false).'
+    );
+    process.exit(1);
+  }
+
   const dbCtx = createDatabase(config.databasePath);
   runMigrations(dbCtx.db);
 
-  const principal = resolveBearerPrincipal(dbCtx.db, config.appSecret, rawToken, {
+  const resolveOptions = {
     ipAddress: 'stdio:local',
     userAgent: 'aurum-mcp-stdio',
-  });
+    allowOauth: config.mcpOauthEnabled ?? true,
+    expectedResource: config.mcpPublicUrl ? `${config.mcpPublicUrl}/mcp` : undefined,
+  };
+
+  const principal = resolveBearerPrincipal(
+    dbCtx.db,
+    config.appSecret,
+    rawToken,
+    resolveOptions
+  );
 
   if (!principal) {
     recordMcpAudit(dbCtx.db, {
@@ -42,6 +58,15 @@ async function main() {
   const server = createAurumMcpServer(dbCtx.db, principal, {
     transport: 'stdio',
     ipAddress: 'stdio:local',
+    revalidatePrincipal: () =>
+      Boolean(
+        resolveBearerPrincipal(
+          dbCtx.db,
+          config.appSecret,
+          rawToken,
+          resolveOptions
+        )
+      ),
   });
   const transport = new StdioServerTransport();
 

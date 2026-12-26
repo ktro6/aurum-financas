@@ -43,6 +43,22 @@ export function registerMcpResourcesAndPrompts(
       },
       async () => {
         const startedAt = Date.now();
+        if (execCtx.revalidatePrincipal && !execCtx.revalidatePrincipal()) {
+          recordMcpAudit(db, {
+            userId: principal.user.id,
+            tokenId: principal.tokenId,
+            oauthClientId: principal.oauthClientId,
+            actorLabel: principal.actorLabel,
+            transport: execCtx.transport,
+            method: 'resources/read',
+            toolName: uri,
+            status: 'denied',
+            summary: 'Credencial revogada, expirada ou desabilitada',
+            ipAddress: execCtx.ipAddress,
+            durationMs: Date.now() - startedAt,
+          });
+          throw new Error('Credencial MCP inválida, expirada ou revogada.');
+        }
         const data = loader();
         recordMcpAudit(db, {
           userId: principal.user.id,

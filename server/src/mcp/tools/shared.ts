@@ -19,6 +19,7 @@ import {
 export interface McpExecutionContext {
   transport: 'http' | 'stdio';
   ipAddress?: string | null;
+  revalidatePrincipal?: () => boolean;
 }
 
 export class ToolUserError extends Error {
@@ -123,6 +124,22 @@ export function createMcpToolRegistrationContext(
 
     const execute = async (rawArgs: unknown): Promise<CallToolResult> => {
       const startedAt = Date.now();
+      if (execCtx.revalidatePrincipal && !execCtx.revalidatePrincipal()) {
+        recordMcpAudit(db, {
+          userId: principal.user.id,
+          tokenId: principal.tokenId,
+          oauthClientId: principal.oauthClientId,
+          actorLabel: principal.actorLabel,
+          transport: execCtx.transport,
+          method: 'tools/call',
+          toolName: name,
+          status: 'denied',
+          summary: 'Credencial revogada, expirada ou desabilitada',
+          ipAddress: execCtx.ipAddress,
+          durationMs: Date.now() - startedAt,
+        });
+        return errResult('Credencial MCP inválida, expirada ou revogada.');
+      }
       if (!hasScope(principal, requiredScope)) {
         recordMcpAudit(db, {
           userId: principal.user.id,

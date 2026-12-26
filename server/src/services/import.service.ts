@@ -58,6 +58,10 @@ export function buildImportHash(params: {
 }
 
 export const MAX_IMPORT_ROWS = 2000;
+const MAX_CSV_COLUMNS = 64;
+const MAX_CSV_CELL_LENGTH = 8192;
+const MAX_CSV_DETECT_SCAN_CHARS = 65536;
+const MAX_OFX_TAG_LENGTH = 512;
 
 export class ImportLimitError extends Error {
   constructor(message: string) {
@@ -67,10 +71,22 @@ export class ImportLimitError extends Error {
 }
 
 export function detectCsvDelimiter(content: string): string {
-  const firstLine = content
-    .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .find((line) => line.trim().length > 0);
+  const start = content.startsWith('\uFEFF') ? 1 : 0;
+  const end = Math.min(content.length, start + MAX_CSV_DETECT_SCAN_CHARS);
+  let pos = start;
+  let firstLine = '';
+
+  while (pos < end) {
+    let nl = content.indexOf('\n', pos);
+    if (nl === -1 || nl > end) nl = end;
+    const rawLine = content.slice(pos, nl).replace(/\r$/, '');
+    if (rawLine.trim().length > 0) {
+      firstLine = rawLine;
+      break;
+    }
+    pos = nl + 1;
+  }
+
   if (!firstLine) return ',';
 
   const semicolons = (firstLine.match(/;/g) || []).length;
@@ -104,41 +120,57 @@ export function parseCsvMatrix(
     rows.push(candidate);
   };
 
+  const pushCell = () => {
+    if (row.length >= MAX_CSV_COLUMNS) {
+      throw new ImportLimitError(
+        `Limite máximo de ${MAX_CSV_COLUMNS} colunas por linha no CSV.`
+      );
+    }
+    row.push(field.trim());
+    field = '';
+  };
+
+  const appendChar = (ch: string) => {
+    if (field.length >= MAX_CSV_CELL_LENGTH) {
+      throw new ImportLimitError(
+        `Limite máximo de ${MAX_CSV_CELL_LENGTH} caracteres por célula no CSV.`
+      );
+    }
+    field += ch;
+  };
+
   for (let i = 0; i < clean.length; i++) {
     const ch = clean[i];
     const next = clean[i + 1];
 
     if (inQuotes) {
       if (ch === '"' && next === '"') {
-        field += '"';
+        appendChar('"');
         i++;
       } else if (ch === '"') {
         inQuotes = false;
       } else {
-        field += ch;
+        appendChar(ch);
       }
     } else if (ch === '"') {
       inQuotes = true;
     } else if (ch === sep) {
-      row.push(field.trim());
-      field = '';
+      pushCell();
     } else if (ch === '\r' && next === '\n') {
-      row.push(field.trim());
+      pushCell();
       pushRow(row);
       row = [];
-      field = '';
       i++;
     } else if (ch === '\n' || ch === '\r') {
-      row.push(field.trim());
+      pushCell();
       pushRow(row);
       row = [];
-      field = '';
     } else {
-      field += ch;
+      appendChar(ch);
     }
   }
 
-  row.push(field.trim());
+  pushCell();
   pushRow(row);
 
   return rows;
@@ -296,11 +328,11 @@ function extractOfxTag(block: string, tag: string): string | null {
   // Suporta OFX 2.x XML (<TAG>val</TAG>) e OFX 1.x SGML (<TAG>val\n)
   const xmlRegex = new RegExp(`<${tag}>([^<]*)</${tag}>`, 'i');
   const xmlMatch = xmlRegex.exec(block);
-  if (xmlMatch) return xmlMatch[1].trim();
+  if (xmlMatch) return xmlMatch[1].trim().slice(0, MAX_OFX_TAG_LENGTH);
 
   const sgmlRegex = new RegExp(`<${tag}>([^\\r\\n<]+)`, 'i');
   const sgmlMatch = sgmlRegex.exec(block);
-  if (sgmlMatch) return sgmlMatch[1].trim();
+  if (sgmlMatch) return sgmlMatch[1].trim().slice(0, MAX_OFX_TAG_LENGTH);
 
   return null;
 }
@@ -482,12 +514,16 @@ export function commitImportBatch(
     )
   );
   if (categoryIds.length > 0) {
-    const existingCats = db
-      .select({ id: categories.id })
-      .from(categories)
-      .where(inArray(categories.id, categoryIds))
-      .all();
-    const validCatIds = new Set(existingCats.map((c) => c.id));
+    const validCatIds = new Set<string>();
+    for (let i = 0; i < categoryIds.length; i += 200) {
+      const slice = categoryIds.slice(i, i + 200);
+      const existingCats = db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(inArray(categories.id, slice))
+        .all();
+      for (const c of existingCats) validCatIds.add(c.id);
+    }
     for (const cid of categoryIds) {
       if (!validCatIds.has(cid)) {
         throw new ImportNotFoundError('Categoria selecionada não encontrada.');
@@ -597,16 +633,19 @@ export function rollbackImportBatch(db: AppDatabase, batchId: string): void {
       .map((r) => r.id);
 
     if (batchTxIds.length > 0) {
-      const linkedPayment = tx
-        .select({ id: obligationPayments.id })
-        .from(obligationPayments)
-        .where(inArray(obligationPayments.transactionId, batchTxIds))
-        .limit(1)
-        .get();
-      if (linkedPayment) {
-        throw new ImportConflictError(
-          'Este lote possui lançamentos vinculados a quitações de compromissos. Estorne a quitação antes de desfazer o lote.'
-        );
+      for (let i = 0; i < batchTxIds.length; i += 200) {
+        const slice = batchTxIds.slice(i, i + 200);
+        const linkedPayment = tx
+          .select({ id: obligationPayments.id })
+          .from(obligationPayments)
+          .where(inArray(obligationPayments.transactionId, slice))
+          .limit(1)
+          .get();
+        if (linkedPayment) {
+          throw new ImportConflictError(
+            'Este lote possui lançamentos vinculados a quitações de compromissos. Estorne a quitação antes de desfazer o lote.'
+          );
+        }
       }
     }
 

@@ -65,8 +65,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
-    await api.post('/api/auth/logout');
-    setUser(null);
+    try {
+      await api.post('/api/auth/logout');
+    } finally {
+      if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_CACHE' });
+      }
+      if (typeof caches !== 'undefined') {
+        void caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).catch(() => {});
+      }
+      setUser(null);
+    }
   };
 
   return (
