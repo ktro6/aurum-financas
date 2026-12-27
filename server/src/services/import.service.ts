@@ -58,6 +58,7 @@ export function buildImportHash(params: {
 }
 
 export const MAX_IMPORT_ROWS = 2000;
+export const MAX_IMPORT_DESCRIPTION_LENGTH = 200;
 const MAX_CSV_COLUMNS = 64;
 const MAX_CSV_CELL_LENGTH = 8192;
 const MAX_CSV_DETECT_SCAN_CHARS = 65536;
@@ -68,6 +69,52 @@ export class ImportLimitError extends Error {
     super(message);
     this.name = 'ImportLimitError';
   }
+}
+
+export class ImportValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ImportValidationError';
+  }
+}
+
+export function sanitizeImportDescription(
+  raw: string,
+  fallback: string
+): string {
+  const collapsed = raw.replace(/\s+/g, ' ').trim();
+  if (!collapsed) return fallback;
+  return collapsed.slice(0, MAX_IMPORT_DESCRIPTION_LENGTH).trim() || fallback;
+}
+
+export function decodeOfxEntities(value: string): string {
+  return value.replace(
+    /&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,
+    (match, entity: string) => {
+      const lower = entity.toLowerCase();
+      if (lower === 'amp') return '&';
+      if (lower === 'lt') return '<';
+      if (lower === 'gt') return '>';
+      if (lower === 'quot') return '"';
+      if (lower === 'apos') return "'";
+      if (lower === 'nbsp') return ' ';
+      if (lower.startsWith('#x')) {
+        const code = Number.parseInt(lower.slice(2), 16);
+        if (Number.isFinite(code) && code >= 0x20 && code <= 0x10ffff) {
+          return String.fromCodePoint(code);
+        }
+        return match;
+      }
+      if (lower.startsWith('#')) {
+        const code = Number.parseInt(lower.slice(1), 10);
+        if (Number.isFinite(code) && code >= 0x20 && code <= 0x10ffff) {
+          return String.fromCodePoint(code);
+        }
+        return match;
+      }
+      return match;
+    }
+  );
 }
 
 export function detectCsvDelimiter(content: string): string {
@@ -270,6 +317,15 @@ export function previewCsvImport(
       continue;
     }
 
+    const trimmedAmount = rawAmount.trim();
+    if (
+      signedCents > 0 &&
+      !trimmedAmount.includes('-') &&
+      /[\d.,]\s*D$/i.test(trimmedAmount)
+    ) {
+      signedCents = -signedCents;
+    }
+
     if (mapping.invertSign) {
       signedCents = -signedCents;
     }
@@ -284,7 +340,10 @@ export function previewCsvImport(
     }
 
     const amountCents = Math.abs(signedCents);
-    const description = rawDesc || 'Lançamento importado';
+    const description = sanitizeImportDescription(
+      rawDesc,
+      'Lançamento importado'
+    );
     const importHash = buildImportHash({
       targetId,
       date: isoDate,
@@ -328,28 +387,36 @@ function extractOfxTag(block: string, tag: string): string | null {
   // Suporta OFX 2.x XML (<TAG>val</TAG>) e OFX 1.x SGML (<TAG>val\n)
   const xmlRegex = new RegExp(`<${tag}>([^<]*)</${tag}>`, 'i');
   const xmlMatch = xmlRegex.exec(block);
-  if (xmlMatch) return xmlMatch[1].trim().slice(0, MAX_OFX_TAG_LENGTH);
+  if (xmlMatch) {
+    return decodeOfxEntities(xmlMatch[1].trim()).slice(0, MAX_OFX_TAG_LENGTH);
+  }
 
   const sgmlRegex = new RegExp(`<${tag}>([^\\r\\n<]+)`, 'i');
   const sgmlMatch = sgmlRegex.exec(block);
-  if (sgmlMatch) return sgmlMatch[1].trim().slice(0, MAX_OFX_TAG_LENGTH);
+  if (sgmlMatch) {
+    return decodeOfxEntities(sgmlMatch[1].trim()).slice(0, MAX_OFX_TAG_LENGTH);
+  }
 
   return null;
 }
 
-export function parseOfxTransactions(
+function parseOfxWithStats(
   content: string,
   targetId: string,
   invertSign = false,
   maxRows = MAX_IMPORT_ROWS
-): Omit<ParsedImportRow, 'isDuplicate'>[] {
-  const blocks = content.match(/<STMTTRN>[\s\S]*?(?:<\/STMTTRN>|(?=<STMTTRN>|<\/BANKTRANLIST>|$))/gi) || [];
+): { rows: Omit<ParsedImportRow, 'isDuplicate'>[]; invalidRowCount: number } {
+  const blocks =
+    content.match(
+      /<STMTTRN>[\s\S]*?(?:<\/STMTTRN>|(?=<STMTTRN>|<\/BANKTRANLIST>|$))/gi
+    ) || [];
   if (blocks.length > maxRows) {
     throw new ImportLimitError(
       `Limite máximo de ${maxRows} linhas por importação.`
     );
   }
   const rows: Omit<ParsedImportRow, 'isDuplicate'>[] = [];
+  let invalidRowCount = 0;
 
   blocks.forEach((block, idx) => {
     const rawDate = extractOfxTag(block, 'DTPOSTED') || '';
@@ -361,7 +428,10 @@ export function parseOfxTransactions(
 
     const isoDate = parseFlexibleDateToISO(rawDate);
     let signedCents = parseBRLToCents(rawAmount);
-    if (!isoDate || signedCents === 0) return;
+    if (!isoDate || signedCents === 0) {
+      invalidRowCount++;
+      return;
+    }
 
     if (invertSign) signedCents = -signedCents;
 
@@ -371,12 +441,14 @@ export function parseOfxTransactions(
       type = 'expense';
     }
 
-    const description =
-      [name, memo]
-        .filter(Boolean)
-        .filter((v, i, arr) => arr.indexOf(v) === i)
-        .join(' - ')
-        .trim() || 'Lançamento OFX';
+    const rawDescription = [name, memo]
+      .filter(Boolean)
+      .filter((v, i, arr) => arr.indexOf(v) === i)
+      .join(' - ');
+    const description = sanitizeImportDescription(
+      rawDescription,
+      'Lançamento OFX'
+    );
 
     const amountCents = Math.abs(signedCents);
     const importHash = buildImportHash({
@@ -399,7 +471,16 @@ export function parseOfxTransactions(
     });
   });
 
-  return rows;
+  return { rows, invalidRowCount };
+}
+
+export function parseOfxTransactions(
+  content: string,
+  targetId: string,
+  invertSign = false,
+  maxRows = MAX_IMPORT_ROWS
+): Omit<ParsedImportRow, 'isDuplicate'>[] {
+  return parseOfxWithStats(content, targetId, invertSign, maxRows).rows;
 }
 
 export function previewOfxImport(
@@ -410,14 +491,14 @@ export function previewOfxImport(
     targetCreditCardId?: string | null;
     invertSign?: boolean;
   }
-): { rows: ParsedImportRow[] } {
+): { rows: ParsedImportRow[]; invalidRowCount: number } {
   const targetId = params.targetCreditCardId || params.targetAccountId || 'none';
-  const parsed = parseOfxTransactions(
+  const { rows: parsed, invalidRowCount } = parseOfxWithStats(
     params.content,
     targetId,
     Boolean(params.invertSign)
   );
-  return { rows: markDuplicates(db, parsed) };
+  return { rows: markDuplicates(db, parsed), invalidRowCount };
 }
 
 function markDuplicates(
@@ -493,15 +574,25 @@ export function commitImportBatch(
   if (input.targetCreditCardId && !card) {
     throw new ImportNotFoundError('Cartão de destino não encontrado.');
   }
+  if (card?.archived) {
+    throw new ImportValidationError(
+      'O cartão de destino está arquivado. Selecione um cartão ativo.'
+    );
+  }
 
   if (!card && input.targetAccountId) {
     const account = db
-      .select({ id: accounts.id })
+      .select({ id: accounts.id, archived: accounts.archived })
       .from(accounts)
       .where(eq(accounts.id, input.targetAccountId))
       .get();
     if (!account) {
       throw new ImportNotFoundError('Conta de destino não encontrada.');
+    }
+    if (account.archived) {
+      throw new ImportValidationError(
+        'A conta de destino está arquivada. Selecione uma conta ativa.'
+      );
     }
   }
 
@@ -514,19 +605,26 @@ export function commitImportBatch(
     )
   );
   if (categoryIds.length > 0) {
-    const validCatIds = new Set<string>();
+    const validCatTypes = new Map<string, string>();
     for (let i = 0; i < categoryIds.length; i += 200) {
       const slice = categoryIds.slice(i, i + 200);
       const existingCats = db
-        .select({ id: categories.id })
+        .select({ id: categories.id, type: categories.type })
         .from(categories)
         .where(inArray(categories.id, slice))
         .all();
-      for (const c of existingCats) validCatIds.add(c.id);
+      for (const c of existingCats) validCatTypes.set(c.id, c.type);
     }
-    for (const cid of categoryIds) {
-      if (!validCatIds.has(cid)) {
+    for (const row of selectedRows) {
+      if (!row.categoryId) continue;
+      const catType = validCatTypes.get(row.categoryId);
+      if (!catType) {
         throw new ImportNotFoundError('Categoria selecionada não encontrada.');
+      }
+      if (catType !== row.type) {
+        throw new ImportValidationError(
+          `Categoria incompatível com o tipo do lançamento "${row.description}".`
+        );
       }
     }
   }

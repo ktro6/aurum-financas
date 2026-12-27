@@ -40,6 +40,30 @@ interface ImportBatch {
   createdAt: string;
 }
 
+const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_IMPORT_FILENAME_LENGTH = 200;
+
+const EMPTY_MAPPING = {
+  dateColumn: '',
+  descriptionColumn: '',
+  amountColumn: '',
+  typeColumn: '',
+  invertSign: false,
+};
+
+function clampFilename(name: string, fallback: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return fallback;
+  return trimmed.slice(0, MAX_IMPORT_FILENAME_LENGTH);
+}
+
+function detectImportFormat(filename: string, content: string): 'csv' | 'ofx' {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.ofx') || lower.endsWith('.qfx')) return 'ofx';
+  if (/<OFX\b|<STMTTRN\b/i.test(content.slice(0, 65536))) return 'ofx';
+  return 'csv';
+}
+
 export function ImportSettingsTab({
   refreshKey,
   onDataChanged,
@@ -62,14 +86,11 @@ export function ImportSettingsTab({
   const [targetAccountId, setTargetAccountId] = useState('');
   const [targetCreditCardId, setTargetCreditCardId] = useState('');
   const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
-  const [mapping, setMapping] = useState({
-    dateColumn: '',
-    descriptionColumn: '',
-    amountColumn: '',
-    typeColumn: '',
-    invertSign: false,
-  });
+  const [mapping, setMapping] = useState(EMPTY_MAPPING);
   const [previewRows, setPreviewRows] = useState<PreviewRow[]>([]);
+  const [invalidRowCount, setInvalidRowCount] = useState(0);
+  const [hasPreviewed, setHasPreviewed] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [showColumnMapping, setShowColumnMapping] = useState(false);
   const [autoDetectedMapping, setAutoDetectedMapping] = useState(false);
   const [skipDuplicates, setSkipDuplicates] = useState(true);
@@ -100,10 +121,15 @@ export function ImportSettingsTab({
           ? prev
           : activeCards[0]?.id || ''
       );
-    } catch {
-      // ignora silenciosamente
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao carregar contas e histórico de importações.',
+        'error'
+      );
     }
-  }, []);
+  }, [notify]);
 
   useEffect(() => {
     void loadBase();
@@ -113,41 +139,57 @@ export function ImportSettingsTab({
     async (
       content: string,
       fmt: 'csv' | 'ofx',
-      customMapping?: typeof mapping,
+      customMapping?: Partial<typeof EMPTY_MAPPING>,
       accId = targetAccountId,
       cardId = targetCreditCardId,
       tType = targetType
     ) => {
       if (!content) return;
+      setPreviewLoading(true);
       try {
+        const payloadMapping =
+          fmt === 'ofx'
+            ? { invertSign: Boolean(customMapping?.invertSign) }
+            : customMapping;
+
         const res = await api.post<{
           headers?: string[];
-          mapping?: typeof mapping;
+          mapping?: typeof EMPTY_MAPPING;
           autoDetected?: boolean;
+          invalidRowCount?: number;
           rows: Array<Omit<PreviewRow, 'selected' | 'categoryId'>>;
         }>('/api/data/import/preview', {
           format: fmt,
           content,
           targetAccountId: tType === 'account' ? accId || null : null,
           targetCreditCardId: tType === 'card' ? cardId || null : null,
-          mapping: customMapping,
+          mapping: payloadMapping,
         });
 
-        if (res.headers) setCsvHeaders(res.headers);
-        if (res.mapping) {
-          setMapping({
-            dateColumn: res.mapping.dateColumn || '',
-            descriptionColumn: res.mapping.descriptionColumn || '',
-            amountColumn: res.mapping.amountColumn || '',
-            typeColumn: res.mapping.typeColumn || '',
-            invertSign: Boolean(res.mapping.invertSign),
-          });
+        if (fmt === 'csv') {
+          if (res.headers) setCsvHeaders(res.headers);
+          if (res.mapping) {
+            setMapping({
+              dateColumn: res.mapping.dateColumn || '',
+              descriptionColumn: res.mapping.descriptionColumn || '',
+              amountColumn: res.mapping.amountColumn || '',
+              typeColumn: res.mapping.typeColumn || '',
+              invertSign: Boolean(res.mapping.invertSign),
+            });
+          }
+          if (!customMapping) {
+            const detectedOk = Boolean(res.autoDetected);
+            setAutoDetectedMapping(detectedOk);
+            setShowColumnMapping(!detectedOk);
+          }
+        } else {
+          setCsvHeaders([]);
+          setShowColumnMapping(false);
+          setAutoDetectedMapping(false);
         }
-        if (fmt === 'csv' && !customMapping) {
-          const detectedOk = Boolean(res.autoDetected);
-          setAutoDetectedMapping(detectedOk);
-          setShowColumnMapping(!detectedOk);
-        }
+
+        setInvalidRowCount(res.invalidRowCount ?? 0);
+        setHasPreviewed(true);
         setPreviewRows(
           res.rows.map((r) => ({
             ...r,
@@ -156,10 +198,15 @@ export function ImportSettingsTab({
           }))
         );
       } catch (err) {
+        setPreviewRows([]);
+        setInvalidRowCount(0);
+        setHasPreviewed(false);
         notify(
           err instanceof Error ? err.message : 'Erro ao ler arquivo',
           'error'
         );
+      } finally {
+        setPreviewLoading(false);
       }
     },
     [notify, targetAccountId, targetCreditCardId, targetType]
@@ -167,12 +214,19 @@ export function ImportSettingsTab({
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Permite reenviar o mesmo arquivo após editar ou desfazer um lote
+    e.target.value = '';
     if (!file) return;
-    const detectedFmt: 'csv' | 'ofx' = file.name.toLowerCase().endsWith('.ofx')
-      ? 'ofx'
-      : 'csv';
-    setFormat(detectedFmt);
-    setFilename(file.name);
+
+    if (file.size === 0) {
+      notify('O arquivo selecionado está vazio.', 'error');
+      return;
+    }
+
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      notify('O arquivo excede o limite máximo de 5 MB.', 'error');
+      return;
+    }
 
     const buffer = await file.arrayBuffer();
     // Tenta UTF-8 primeiro; se houver caracteres inválidos, usa ISO-8859-1 comum em bancos brasileiros
@@ -181,7 +235,20 @@ export function ImportSettingsTab({
       text = new TextDecoder('iso-8859-1').decode(buffer);
     }
 
+    const detectedFmt = detectImportFormat(file.name, text);
+    const safeName = clampFilename(file.name, `extrato.${detectedFmt}`);
+
+    setFormat(detectedFmt);
+    setFilename(safeName);
     setFileContent(text);
+    setMapping(EMPTY_MAPPING);
+    setCsvHeaders([]);
+    setPreviewRows([]);
+    setInvalidRowCount(0);
+    setHasPreviewed(false);
+    setShowColumnMapping(false);
+    setAutoDetectedMapping(false);
+
     await runPreview(text, detectedFmt, undefined);
   };
 
@@ -192,13 +259,27 @@ export function ImportSettingsTab({
       return;
     }
 
+    const hasTarget =
+      targetType === 'card'
+        ? Boolean(targetCreditCardId)
+        : Boolean(targetAccountId);
+    if (!hasTarget) {
+      notify(
+        targetType === 'card'
+          ? 'Selecione um cartão de destino antes de importar.'
+          : 'Selecione uma conta de destino antes de importar.',
+        'error'
+      );
+      return;
+    }
+
     setImporting(true);
     try {
       const res = await api.post<{
         importedRows: number;
         skippedDuplicates: number;
       }>('/api/data/import/commit', {
-        filename: filename || `extrato.${format}`,
+        filename: clampFilename(filename, `extrato.${format}`),
         format,
         targetAccountId:
           targetType === 'account' ? targetAccountId || null : null,
@@ -220,8 +301,12 @@ export function ImportSettingsTab({
         `Importação concluída: ${res.importedRows} importado(s), ${res.skippedDuplicates} duplicado(s) ignorado(s).`
       );
       setPreviewRows([]);
+      setInvalidRowCount(0);
+      setHasPreviewed(false);
       setFileContent('');
       setFilename('');
+      setMapping(EMPTY_MAPPING);
+      setCsvHeaders([]);
       setShowColumnMapping(false);
       setAutoDetectedMapping(false);
       await loadBase();
@@ -252,6 +337,12 @@ export function ImportSettingsTab({
 
   const dupCount = previewRows.filter((r) => r.isDuplicate).length;
   const selectedCount = previewRows.filter((r) => r.selected).length;
+  const allSelected =
+    previewRows.length > 0 && selectedCount === previewRows.length;
+
+  const toggleSelectAll = (checked: boolean) => {
+    setPreviewRows((prev) => prev.map((r) => ({ ...r, selected: checked })));
+  };
 
   return (
     <div className="space-y-6">
@@ -347,19 +438,46 @@ export function ImportSettingsTab({
           <div>
             <Label>Arquivo (.csv ou .ofx)</Label>
             <label className="flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-dashed border-[var(--accent-gold)] bg-[var(--accent-gold-soft)]/40 text-xs font-semibold text-[var(--accent-gold)] cursor-pointer hover:bg-[var(--accent-gold-soft)] transition-colors">
-              <Upload className="w-4 h-4" />
+              <Upload className="w-4 h-4 shrink-0" />
               <span className="truncate">
-                {filename || 'Escolher arquivo CSV / OFX'}
+                {previewLoading
+                  ? 'Lendo arquivo...'
+                  : filename || 'Escolher arquivo CSV / OFX'}
               </span>
               <input
                 type="file"
-                accept=".csv,.ofx,.txt"
+                accept=".csv,.ofx,.qfx,.txt"
                 onChange={handleFileUpload}
                 className="hidden"
               />
             </label>
           </div>
         </div>
+
+        {/* Opções de leitura para OFX */}
+        {fileContent && format === 'ofx' && (
+          <div className="mt-6 pt-5 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--accent-gold)]">
+                Opções do Arquivo OFX
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Identificação automática de datas, valores e códigos FITID para evitar duplicatas.
+              </p>
+            </div>
+            <Switch
+              size="sm"
+              label="Inverter sinal"
+              description="Útil para faturas OFX onde compras vêm positivas"
+              value={mapping.invertSign}
+              onChange={(checked) => {
+                const next = { ...mapping, invertSign: checked };
+                setMapping(next);
+                void runPreview(fileContent, 'ofx', next);
+              }}
+            />
+          </div>
+        )}
 
         {/* Mapeamento de colunas para CSV (recolhido por padrão quando auto-detectado com sucesso) */}
         {fileContent && format === 'csv' && csvHeaders.length > 0 && (
@@ -491,9 +609,33 @@ export function ImportSettingsTab({
           </div>
         )}
 
+        {/* Avisos de linhas ignoradas ou arquivo sem lançamentos válidos */}
+        {hasPreviewed && !previewLoading && previewRows.length === 0 && (
+          <div className="mt-6">
+            <Banner
+              status="warning"
+              title="Nenhum lançamento válido encontrado neste arquivo"
+              description={
+                invalidRowCount > 0
+                  ? `${invalidRowCount} linha(s) foram descartadas por data inválida ou valor zerado. ${format === 'csv' ? 'Verifique o mapeamento das colunas Data e Valor acima.' : 'Confira se o extrato OFX contém blocos de transações válidos.'}`
+                  : format === 'csv'
+                    ? 'Verifique se o arquivo possui cabeçalho e ao menos uma linha com data e valor.'
+                    : 'Nenhuma transação (<STMTTRN>) foi encontrada neste arquivo OFX.'
+              }
+            />
+          </div>
+        )}
+
         {/* Pré-visualização */}
         {previewRows.length > 0 && (
           <div className="mt-6 space-y-3">
+            {invalidRowCount > 0 && (
+              <Banner
+                status="info"
+                title={`${invalidRowCount} linha(s) ignorada(s) na leitura`}
+                description="Linhas sem data válida ou com valor R$ 0,00 (como cabeçalhos extras ou saldos parciais) são descartadas automaticamente."
+              />
+            )}
             {dupCount > 0 && (
               <Banner
                 status="warning"
@@ -518,7 +660,7 @@ export function ImportSettingsTab({
                 <Button
                   onClick={commitImport}
                   isLoading={importing}
-                  disabled={selectedCount === 0}
+                  disabled={selectedCount === 0 || previewLoading}
                   icon={<Check className="w-4 h-4" />}
                   label={
                     importing
@@ -533,7 +675,15 @@ export function ImportSettingsTab({
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10">
                   <tr className="aurum-gold-header uppercase">
-                    <th className="py-2.5 px-3">Sel.</th>
+                    <th className="py-2.5 px-3">
+                      <CheckboxInput
+                        size="sm"
+                        label="Selecionar todos os lançamentos"
+                        isLabelHidden
+                        value={allSelected}
+                        onChange={toggleSelectAll}
+                      />
+                    </th>
                     <th className="py-2.5 px-3">Data</th>
                     <th className="py-2.5 px-3">Descrição</th>
                     <th className="py-2.5 px-3">Categoria</th>

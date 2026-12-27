@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
-import { parseCsvMatrix, parseOfxTransactions } from '../src/services/import.service.js';
+import {
+  decodeOfxEntities,
+  MAX_IMPORT_DESCRIPTION_LENGTH,
+  parseCsvMatrix,
+  parseOfxTransactions,
+} from '../src/services/import.service.js';
 import { formatBRL, parseBRLToCents } from '@shared/formatters.js';
 
 describe('formatters e parsers CSV/OFX', () => {
@@ -51,6 +56,345 @@ describe('formatters e parsers CSV/OFX', () => {
       amountCents: 350000,
       type: 'income',
     });
+  });
+
+  it('decodifica entidades XML/HTML em OFX sem dupla decodificação e trunca descrições > 200 chars', () => {
+    expect(
+      decodeOfxEntities('Caf&amp;eacute; &amp; P&#227;o &#xE7; &quot;OK&quot; &amp;lt;')
+    ).toBe('Caf&eacute; & Pão ç "OK" &lt;');
+
+    const longMemo = 'Compra muito longa '.repeat(20);
+    const ofx = `
+      <BANKTRANLIST>
+        <STMTTRN>
+          <TRNTYPE>DEBIT</TRNTYPE>
+          <DTPOSTED>20261112</DTPOSTED>
+          <TRNAMT>120.50</TRNAMT>
+          <FITID>FIT-ENT-1</FITID>
+          <NAME>P&#227;o &amp; Companhia</NAME>
+          <MEMO>${longMemo}</MEMO>
+        </STMTTRN>
+        <STMTTRN>
+          <TRNTYPE>CREDIT</TRNTYPE>
+          <DTPOSTED>20261113</DTPOSTED>
+          <TRNAMT>50.00</TRNAMT>
+          <FITID>FIT-INV-2</FITID>
+          <MEMO>Estorno Teste</MEMO>
+        </STMTTRN>
+      </BANKTRANLIST>
+    `;
+
+    const normal = parseOfxTransactions(ofx, 'acc-1', false);
+    expect(normal).toHaveLength(2);
+    expect(normal[0].description.startsWith('Pão & Companhia - Compra muito longa')).toBe(true);
+    expect(normal[0].description.length).toBeLessThanOrEqual(MAX_IMPORT_DESCRIPTION_LENGTH);
+    expect(normal[0].type).toBe('expense');
+    expect(normal[1].type).toBe('income');
+
+    // Com invertSign=true, valor positivo +50.00 vira despesa (comum em faturas OFX)
+    const inverted = parseOfxTransactions(ofx, 'card-1', true);
+    expect(inverted[0].type).toBe('expense');
+    expect(inverted[1].type).toBe('expense');
+  });
+});
+
+describe('Importação CSV/OFX — commit, duplicatas, rollback, cartão e validações', () => {
+  it('executa fluxo completo de importação CSV e OFX: descrição longa, duplicatas, rollback, cartão e validações', async () => {
+    const { app } = await buildApp(
+      {
+        port: 0,
+        host: '127.0.0.1',
+        databasePath: ':memory:',
+        appSecret: 'test-secret-import-completo-vitest-123456',
+        cookieSecure: 'false',
+        sessionTtlDays: 7,
+        nodeEnv: 'test',
+      },
+      { serveStatic: false, logger: false }
+    );
+
+    try {
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/auth/setup',
+        payload: {
+          name: 'Admin Import',
+          email: 'import@local.dev',
+          password: 'senha-segura-123',
+        },
+      });
+      expect(setupRes.statusCode).toBe(201);
+      const setCookie = setupRes.headers['set-cookie'];
+      const cookie = Array.isArray(setCookie)
+        ? setCookie[0].split(';')[0]
+        : String(setCookie).split(';')[0];
+
+      const accRes = await app.inject({
+        method: 'POST',
+        url: '/api/accounts',
+        headers: { cookie },
+        payload: {
+          name: 'Conta Import',
+          type: 'checking',
+          initialBalanceCents: 100000, // R$ 1.000,00
+        },
+      });
+      const accId = accRes.json().account.id as string;
+
+      const cardRes = await app.inject({
+        method: 'POST',
+        url: '/api/cards',
+        headers: { cookie },
+        payload: {
+          name: 'Cartão Import',
+          brand: 'visa',
+          limitCents: 500000,
+          closingDay: 20,
+          dueDay: 28,
+        },
+      });
+      const cardId = cardRes.json().card.id as string;
+
+      const catsRes = await app.inject({
+        method: 'GET',
+        url: '/api/categories',
+        headers: { cookie },
+      });
+      const cats = catsRes.json().categories as Array<{ id: string; type: string }>;
+      const incomeCat = cats.find((c) => c.type === 'income')!;
+      const expenseCat = cats.find((c) => c.type === 'expense')!;
+
+      // 1. CSV com descrição > 200 chars, sufixo "D", linha inválida e duplicata dentro do próprio lote
+      const longDesc = 'SUPERMERCADO CENTRAL ATACAREJO '.repeat(10); // > 300 chars
+      const csvContent = [
+        'Data;Descrição;Valor',
+        `10/11/2026;${longDesc};-125,40`,
+        '11/11/2026;Conta de Luz;80,00 D',
+        '11/11/2026;Conta de Luz;80,00 D',
+        '12/11/2026;Reembolso;200,00',
+        'DATA_INVALIDA;Saldo Anterior;0,00',
+      ].join('\r\n');
+
+      const preview1 = await app.inject({
+        method: 'POST',
+        url: '/api/data/import/preview',
+        headers: { cookie },
+        payload: {
+          format: 'csv',
+          content: csvContent,
+          targetAccountId: accId,
+        },
+      });
+      expect(preview1.statusCode).toBe(200);
+      const p1 = preview1.json();
+      expect(p1.invalidRowCount).toBe(1);
+      expect(p1.rows).toHaveLength(4);
+      expect(p1.rows[0].description.length).toBeLessThanOrEqual(
+        MAX_IMPORT_DESCRIPTION_LENGTH
+      );
+      expect(p1.rows[1].type).toBe('expense');
+      expect(p1.rows[1].amountCents).toBe(8000);
+      expect(p1.rows[1].isDuplicate).toBe(false);
+      expect(p1.rows[2].isDuplicate).toBe(true); // duplicata intra-lote
+      expect(p1.rows[3].type).toBe('income');
+
+      // 2. Commit do CSV (inclusive com descrição truncada de 200 chars e duplicata marcada mas ignorada)
+      const commit1 = await app.inject({
+        method: 'POST',
+        url: '/api/data/import/commit',
+        headers: { cookie },
+        payload: {
+          filename: 'extrato-novembro.csv',
+          format: 'csv',
+          targetAccountId: accId,
+          skipDuplicates: true,
+          rows: p1.rows.map((r: { date: string; description: string; amountCents: number; type: 'income' | 'expense'; importHash: string }) => ({
+            ...r,
+            categoryId: r.type === 'expense' ? expenseCat.id : incomeCat.id,
+            selected: true,
+          })),
+        },
+      });
+      expect(commit1.statusCode).toBe(201);
+      expect(commit1.json()).toMatchObject({
+        importedRows: 3,
+        skippedDuplicates: 1,
+      });
+      const batchId1 = commit1.json().batchId as string;
+
+      // Confere saldo atualizado: 100.000 - 12.540 - 8.000 + 20.000 = 99.460
+      const accAfter1 = await app.inject({
+        method: 'GET',
+        url: '/api/accounts',
+        headers: { cookie },
+      });
+      expect(
+        accAfter1.json().accounts.find((a: { id: string }) => a.id === accId)
+          .currentBalanceCents
+      ).toBe(99460);
+
+      // 3. Reenviar o mesmo CSV detecta todas as linhas como duplicadas
+      const previewDup = await app.inject({
+        method: 'POST',
+        url: '/api/data/import/preview',
+        headers: { cookie },
+        payload: {
+          format: 'csv',
+          content: csvContent,
+          targetAccountId: accId,
+        },
+      });
+      expect(previewDup.statusCode).toBe(200);
+      expect(
+        previewDup.json().rows.every((r: { isDuplicate: boolean }) => r.isDuplicate)
+      ).toBe(true);
+
+      // 4. Rollback do lote remove lançamentos e restaura o saldo original (R$ 1.000,00)
+      const delBatch = await app.inject({
+        method: 'DELETE',
+        url: `/api/data/imports/${batchId1}`,
+        headers: { cookie },
+      });
+      expect(delBatch.statusCode).toBe(200);
+
+      const accAfterRollback = await app.inject({
+        method: 'GET',
+        url: '/api/accounts',
+        headers: { cookie },
+      });
+      expect(
+        accAfterRollback.json().accounts.find((a: { id: string }) => a.id === accId)
+          .currentBalanceCents
+      ).toBe(100000);
+
+      // 5. OFX com entidades XML, linha inválida, invertSign=true para cartão -> calcula billingMonth
+      const ofxCard = `
+        <OFX>
+          <BANKTRANLIST>
+            <STMTTRN>
+              <TRNTYPE>OTHER</TRNTYPE>
+              <DTPOSTED>20261125</DTPOSTED>
+              <TRNAMT>310.00</TRNAMT>
+              <FITID>CARD-OFX-1</FITID>
+              <NAME>Caf&#233; &amp; Bistro</NAME>
+            </STMTTRN>
+            <STMTTRN>
+              <TRNTYPE>OTHER</TRNTYPE>
+              <DTPOSTED>INVALIDO</DTPOSTED>
+              <TRNAMT>0.00</TRNAMT>
+              <FITID>CARD-OFX-BAD</FITID>
+              <NAME>Ignorar</NAME>
+            </STMTTRN>
+          </BANKTRANLIST>
+        </OFX>
+      `;
+
+      const ofxPreview = await app.inject({
+        method: 'POST',
+        url: '/api/data/import/preview',
+        headers: { cookie },
+        payload: {
+          format: 'ofx',
+          content: ofxCard,
+          targetCreditCardId: cardId,
+          mapping: { invertSign: true },
+        },
+      });
+      expect(ofxPreview.statusCode).toBe(200);
+      expect(ofxPreview.json().invalidRowCount).toBe(1);
+      expect(ofxPreview.json().rows).toHaveLength(1);
+      expect(ofxPreview.json().rows[0]).toMatchObject({
+        date: '2026-11-25',
+        description: 'Café & Bistro',
+        amountCents: 31000,
+        type: 'expense',
+        isDuplicate: false,
+      });
+
+      const ofxCommit = await app.inject({
+        method: 'POST',
+        url: '/api/data/import/commit',
+        headers: { cookie },
+        payload: {
+          filename: 'fatura-novembro.ofx',
+          format: 'ofx',
+          targetCreditCardId: cardId,
+          skipDuplicates: true,
+          rows: [{ ...ofxPreview.json().rows[0], selected: true }],
+        },
+      });
+      expect(ofxCommit.statusCode).toBe(201);
+      expect(ofxCommit.json().importedRows).toBe(1);
+
+      // Compra dia 25/11 em cartão que fecha dia 20 e vence dia 28 -> fatura 2026-12
+      const txRes = await app.inject({
+        method: 'GET',
+        url: '/api/transactions?month=2026-12',
+        headers: { cookie },
+      });
+      expect(
+        txRes.json().transactions.some(
+          (t: { description: string; billingMonth: string | null }) =>
+            t.description === 'Café & Bistro' && t.billingMonth === '2026-12'
+        )
+      ).toBe(true);
+
+      // 6. Validações: categoria de tipo incompatível (400) e conta arquivada (400)
+      const mismatchCat = await app.inject({
+        method: 'POST',
+        url: '/api/data/import/commit',
+        headers: { cookie },
+        payload: {
+          filename: 'cat-errada.csv',
+          format: 'csv',
+          targetAccountId: accId,
+          skipDuplicates: true,
+          rows: [
+            {
+              date: '2026-11-15',
+              description: 'Gasto com categoria de receita',
+              amountCents: 5000,
+              type: 'expense',
+              categoryId: incomeCat.id,
+              importHash: 'hash-mismatch-cat-1',
+              selected: true,
+            },
+          ],
+        },
+      });
+      expect(mismatchCat.statusCode).toBe(400);
+
+      await app.inject({
+        method: 'PUT',
+        url: `/api/accounts/${accId}`,
+        headers: { cookie },
+        payload: { archived: true },
+      });
+      const archivedCommit = await app.inject({
+        method: 'POST',
+        url: '/api/data/import/commit',
+        headers: { cookie },
+        payload: {
+          filename: 'conta-arquivada.csv',
+          format: 'csv',
+          targetAccountId: accId,
+          skipDuplicates: true,
+          rows: [
+            {
+              date: '2026-11-16',
+              description: 'Lançamento em conta arquivada',
+              amountCents: 5000,
+              type: 'expense',
+              importHash: 'hash-archived-acc-1',
+              selected: true,
+            },
+          ],
+        },
+      });
+      expect(archivedCommit.statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
   });
 });
 
