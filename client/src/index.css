@@ -39,6 +39,8 @@
 
   --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --hover-shadow: 0 10px 24px -10px rgba(23, 23, 26, 0.12);
+  --tour-backdrop: rgba(23, 23, 26, 0.36);
+  --tour-card-shadow: 0 22px 48px -14px rgba(23, 23, 26, 0.24), 0 4px 12px -4px rgba(23, 23, 26, 0.08);
 
   /* Motion tokens (sincronizados com o tema Astryx Aurum) */
   --m-in: 150ms;
@@ -77,6 +79,8 @@
   /* Highlight superior interno de 1px para acabamento executivo sem sombra turva */
   --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.055);
   --hover-shadow: 0 14px 28px -12px rgba(0, 0, 0, 0.55);
+  --tour-backdrop: rgba(6, 6, 9, 0.62);
+  --tour-card-shadow: 0 24px 60px -14px rgba(0, 0, 0, 0.62);
 }
 
 @layer base {
@@ -318,6 +322,7 @@
   }
 
   .aurum-tour-card {
+    box-shadow: var(--tour-card-shadow);
     transition:
       top 220ms var(--ease-enter),
       left 220ms var(--ease-enter),
@@ -350,7 +355,7 @@
   body:has(.aurum-tour-card) #main-content::after {
     content: '';
     display: block;
-    height: 56dvh;
+    height: 52dvh;
     pointer-events: none;
   }
 }

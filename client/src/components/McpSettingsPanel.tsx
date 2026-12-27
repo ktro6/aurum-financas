@@ -280,7 +280,7 @@ export function McpSettingsPanel() {
   return (
     <div className="space-y-6" data-tour="settings-mcp-panel">
       {/* Status & Endpoint */}
-      <Card>
+      <Card data-tour="settings-mcp-endpoint">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -385,7 +385,7 @@ export function McpSettingsPanel() {
       </Card>
 
       {/* Criar e gerenciar Tokens Bearer */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div data-tour="settings-mcp-tokens" className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <div className="flex items-center gap-2 mb-1">
             <KeyRound className="w-4 h-4 text-[var(--accent-gold)]" />
@@ -614,7 +614,7 @@ export function McpSettingsPanel() {
       </div>
 
       {/* Auditoria MCP */}
-      <Card>
+      <Card data-tour="settings-mcp-audit">
         <div className="flex items-center gap-2 mb-1">
           <Activity className="w-4 h-4 text-[var(--accent-gold)]" />
           <h3 className="text-base font-bold text-[var(--text-primary)]">

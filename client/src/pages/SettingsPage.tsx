@@ -57,7 +57,7 @@ export function SettingsPage({
   return (
     <div>
       <SubNavTabs
-        title="Configurações e Dados"
+        title="Ferramentas e Dados"
         dataTour="settings-tabs"
         tabs={[
           { id: 'importar', label: 'Importar CSV / OFX' },

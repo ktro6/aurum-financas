@@ -239,7 +239,7 @@ export function BackupSettingsTab({
       </div>
 
       {user?.role === 'admin' && (
-        <Card className="space-y-4">
+        <Card data-tour="settings-backup-restore" className="space-y-4">
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div>
               <h3 className="font-bold text-base text-[var(--text-primary)]">

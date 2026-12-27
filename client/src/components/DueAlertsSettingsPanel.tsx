@@ -273,7 +273,7 @@ export function DueAlertsSettingsPanel({
 
       <form onSubmit={handleSave} className="space-y-6">
         {/* Regras gerais e tipos monitorados */}
-        <Card className="space-y-5">
+        <Card data-tour="settings-alerts-rules" className="space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
@@ -383,7 +383,7 @@ export function DueAlertsSettingsPanel({
         </Card>
 
         {/* Canais externos opcionais */}
-        <Card className="space-y-5">
+        <Card data-tour="settings-alerts-channels" className="space-y-5">
           <div>
             <h3 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
               <Webhook className="w-4 h-4 text-[var(--accent-gold)]" />
@@ -627,7 +627,7 @@ export function DueAlertsSettingsPanel({
       </form>
 
       {/* Prévia ao vivo dos alertas detectados */}
-      <Card className="space-y-3">
+      <Card data-tour="settings-alerts-preview" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-[var(--text-primary)]">

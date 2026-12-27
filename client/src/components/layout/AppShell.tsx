@@ -323,7 +323,7 @@ export function AppShell({
           </nav>
 
           <div className="flex flex-col items-center gap-2 pt-4 border-t border-[var(--border-subtle)]">
-            <Tooltip content="Importação CSV/OFX, Backup & Conta" placement="end">
+            <Tooltip content="Ferramentas: Importar CSV/OFX, Backup, Alertas & Conta" placement="end">
               <NavLink
                 to="/ferramentas"
                 className={({ isActive }) =>

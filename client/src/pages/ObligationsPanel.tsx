@@ -129,7 +129,7 @@ export function ObligationsPanel({ accounts, onChanged }: {
       {items && visibleItems.length === 0 && (
         <p className="rounded-xl aurum-surface p-4">{showPaid ? 'Nenhum compromisso quitado.' : 'Nenhum compromisso em aberto.'}</p>
       )}
-      {visibleItems.map((item) => {
+      {visibleItems.map((item, index) => {
         const next = item.installments.find((entry) => entry.openCents > 0);
         const hasActivePayments = item.payments.some((payment) => !payment.reversedAt);
         return (
@@ -186,7 +186,7 @@ export function ObligationsPanel({ accounts, onChanged }: {
               </div>
             </header>
             {next && (
-              <section data-tour="debt-payment" className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+              <section data-tour={index === 0 ? 'debt-payment' : undefined} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                 <p className="text-sm">{next.dueDate < today ? 'Vencida em ' : 'Próximo vencimento: '}{formatDateBR(next.dueDate)}</p>
                 <ObligationPaymentForm obligation={item} accounts={accounts} onSaved={update} />
               </section>

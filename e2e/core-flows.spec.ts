@@ -434,4 +434,72 @@ test.describe.serial('Aurum Finanças — Fluxos principais de interface (E2E)',
       })
     ).toBeVisible();
   });
+
+  test('8. Apresentação interativa (ScreenTour): ARIA, teclado, foco, nextTab e mobile', async ({
+    page,
+  }) => {
+    await loginAsAdmin(page);
+
+    const tourTrigger = page.getByRole('button', {
+      name: /Apresentação interativa desta tela/i,
+    });
+    await tourTrigger.click();
+
+    const tourDialog = page.getByRole('dialog', {
+      name: /Apresentação interativa: Visão Geral/i,
+    });
+    await expect(tourDialog).toBeVisible();
+    await expect(tourDialog.getByText('Passo 1 de')).toBeVisible();
+    await expect(
+      tourDialog.getByRole('navigation', { name: 'Etapas da apresentação' })
+    ).toBeVisible();
+    await expect(tourDialog.locator('[role="tablist"]')).toHaveCount(0);
+
+    // Navega com teclado e fecha com Esc restaurando o foco no gatilho
+    await page.keyboard.press('ArrowRight');
+    await expect(tourDialog.getByText('Passo 2 de')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(tourDialog).toBeHidden();
+    await expect(tourTrigger).toBeFocused();
+
+    // Testa aba Ferramentas -> Backup (incluindo backup automático) e nextTab para Conta & Família
+    await page.goto('/ferramentas?tab=backup');
+    await page.keyboard.press('?');
+    const backupDialog = page.getByRole('dialog', {
+      name: /Apresentação interativa: Ferramentas · Backup/i,
+    });
+    await expect(backupDialog).toBeVisible();
+    await expect(
+      backupDialog.getByRole('heading', { name: 'Snapshots periódicos no disco' })
+    ).toBeVisible();
+
+    // Avança até a última etapa e valida botão de próxima aba
+    while (await backupDialog.getByRole('button', { name: 'Próximo' }).isVisible()) {
+      await backupDialog.getByRole('button', { name: 'Próximo' }).click();
+    }
+    await backupDialog.getByRole('button', { name: /Próxima aba: Conta & Família/i }).click();
+    await expect(
+      page.getByRole('dialog', {
+        name: /Apresentação interativa: Ferramentas · Conta & Família/i,
+      })
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Valida renderização mobile (bottom-sheet) sem estourar a viewport
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await page.getByRole('button', {
+      name: /Apresentação interativa desta tela/i,
+    }).click();
+    const mobileDialog = page.getByRole('dialog', {
+      name: /Apresentação interativa: Visão Geral/i,
+    });
+    await expect(mobileDialog).toBeVisible();
+    const box = await mobileDialog.boundingBox();
+    expect(box).not.toBeNull();
+    if (box) {
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(844);
+    }
+  });
 });

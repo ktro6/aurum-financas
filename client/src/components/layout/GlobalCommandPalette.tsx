@@ -2,11 +2,14 @@ import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
+  Bell,
+  Bot,
   Calculator,
   Compass,
   CreditCard,
   Database,
   FileSpreadsheet,
+  HandCoins,
   Home,
   Layers,
   LogOut,
@@ -193,6 +196,17 @@ export function GlobalCommandPalette({
         },
       },
       {
+        id: 'nav-obligations',
+        label: 'Carteira — Dívidas',
+        auxiliaryData: {
+          group: 'Navegação',
+          description: 'Compromissos parcelados fora dos cartões e quitações',
+          keywords: ['dividas', 'compromissos', 'parcelas', 'emprestimo', 'quitacao'],
+          icon: <HandCoins className="w-4 h-4" />,
+          run: () => navigate('/carteira?tab=compromissos'),
+        },
+      },
+      {
         id: 'nav-transactions',
         label: 'Extrato & Lançamentos',
         auxiliaryData: {
@@ -297,9 +311,31 @@ export function GlobalCommandPalette({
         auxiliaryData: {
           group: 'Dados & Conta',
           description: 'Alterar senha e gerenciar membros familiares',
-          keywords: ['conta', 'familia', 'usuarios', 'senha', 'configuracoes'],
+          keywords: ['conta', 'familia', 'usuarios', 'senha', 'configuracoes', 'ferramentas'],
           icon: <Users className="w-4 h-4" />,
           run: () => navigate('/ferramentas?tab=usuarios'),
+        },
+      },
+      {
+        id: 'nav-alerts',
+        label: 'Alertas de Vencimento',
+        auxiliaryData: {
+          group: 'Dados & Conta',
+          description: 'Lembretes internos, Telegram, Discord e Webhook',
+          keywords: ['alertas', 'vencimento', 'notificacoes', 'telegram', 'discord', 'webhook', 'ferramentas'],
+          icon: <Bell className="w-4 h-4" />,
+          run: () => navigate('/ferramentas?tab=alertas'),
+        },
+      },
+      {
+        id: 'nav-mcp',
+        label: 'MCP & Agentes',
+        auxiliaryData: {
+          group: 'Dados & Conta',
+          description: 'Tokens com escopos, OAuth 2.1 e auditoria de IA',
+          keywords: ['mcp', 'agentes', 'ia', 'claude', 'tokens', 'oauth', 'auditoria', 'ferramentas'],
+          icon: <Bot className="w-4 h-4" />,
+          run: () => navigate('/ferramentas?tab=mcp'),
         },
       },
       {

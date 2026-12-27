@@ -29,7 +29,27 @@ import {
 } from '@/lib/screen-tours';
 
 const SPOTLIGHT_PAD = 8;
-const TOPBAR_HEIGHT = 64;
+const DEFAULT_TOPBAR_HEIGHT = 56;
+
+function getTopbarHeight(): number {
+  if (typeof document === 'undefined') return DEFAULT_TOPBAR_HEIGHT;
+  const header = document.querySelector<HTMLElement>('header');
+  const h = header?.getBoundingClientRect().height;
+  return h && h > 0 ? Math.round(h) : DEFAULT_TOPBAR_HEIGHT;
+}
+
+function getStepsPresenceKey(steps: ScreenTourStep[]): string {
+  return steps.map((s) => (findVisibleTarget(s) ? '1' : '0')).join('');
+}
+
+function isArrowInteractiveElement(el: HTMLElement | null): boolean {
+  if (!el) return false;
+  return Boolean(
+    el.closest(
+      'input, textarea, select, [contenteditable="true"], [role="tablist"], [role="tab"], [role="radiogroup"], [role="radio"], [role="slider"], [role="menu"], [role="listbox"]'
+    )
+  );
+}
 
 function findVisibleTarget(step: ScreenTourStep | undefined): HTMLElement | null {
   if (!step || typeof document === 'undefined') return null;
@@ -50,9 +70,10 @@ function findVisibleTarget(step: ScreenTourStep | undefined): HTMLElement | null
 function clampSpotlightToViewport(
   raw: DOMRect,
   viewport: { width: number; height: number },
-  bottomReserved: number
+  bottomReserved: number,
+  topbarHeight: number
 ): SpotlightRect | null {
-  const top = Math.max(TOPBAR_HEIGHT - 4, raw.top - SPOTLIGHT_PAD);
+  const top = Math.max(topbarHeight - 2, raw.top - SPOTLIGHT_PAD);
   const bottom = Math.min(viewport.height - bottomReserved, raw.bottom + SPOTLIGHT_PAD);
   const left = Math.max(8, raw.left - SPOTLIGHT_PAD);
   const right = Math.min(viewport.width - 8, raw.right + SPOTLIGHT_PAD);
@@ -83,11 +104,15 @@ export function ScreenTour({
     height: typeof window !== 'undefined' ? window.innerHeight : 800,
   }));
   const [spotlight, setSpotlight] = useState<SpotlightRect | null>(null);
-  const [cardSize, setCardSize] = useState({ width: 372, height: 280 });
+  const [cardSize, setCardSize] = useState({ width: 456, height: 340 });
 
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const prevOpenRef = useRef(false);
   const prevPathRef = useRef(location.pathname);
   const prevTourRef = useRef(tour.id);
+  const lastScrolledKeyRef = useRef<string | null>(null);
+  const presenceKeyRef = useRef('');
 
   // Reavalia passos opcionais conforme o DOM atual da página
   const activeSteps = useMemo(() => {
@@ -107,14 +132,28 @@ export function ScreenTour({
   const isLast = safeIndex >= activeSteps.length - 1;
   const isMobile = viewport.width < 640;
 
-  // Ao abrir, começa do primeiro passo e reavalia o DOM
+  // Ao abrir, guarda o foco de origem e começa do primeiro passo; ao fechar, restaura o foco
   useEffect(() => {
-    if (!open) return;
-    setStepIndex(0);
-    setDomTick((t) => t + 1);
-    prevPathRef.current = location.pathname;
-    prevTourRef.current = tour.id;
-  }, [open]);
+    if (open && !prevOpenRef.current) {
+      const active = document.activeElement;
+      triggerRef.current =
+        active instanceof HTMLElement && active !== document.body ? active : null;
+      lastScrolledKeyRef.current = null;
+      presenceKeyRef.current = getStepsPresenceKey(tour.steps);
+      setStepIndex(0);
+      setDomTick((t) => t + 1);
+      prevPathRef.current = location.pathname;
+      prevTourRef.current = tour.id;
+    } else if (!open && prevOpenRef.current) {
+      lastScrolledKeyRef.current = null;
+      const toRestore = triggerRef.current;
+      triggerRef.current = null;
+      if (toRestore && toRestore.isConnected) {
+        window.requestAnimationFrame(() => toRestore.focus({ preventScroll: true }));
+      }
+    }
+    prevOpenRef.current = open;
+  }, [open, location.pathname, tour.id, tour.steps]);
 
   // Se o usuário mudar de rota principal, encerra o tour; se mudar de aba na mesma tela, reinicia na nova aba
   useEffect(() => {
@@ -171,11 +210,13 @@ export function ScreenTour({
       return;
     }
 
+    const topbarHeight = getTopbarHeight();
     const raw = target.getBoundingClientRect();
     const clamped = clampSpotlightToViewport(
       raw,
       nextViewport,
-      nextViewport.width < 640 ? cardSize.height + 24 : 12
+      nextViewport.width < 640 ? cardSize.height + 24 : 12,
+      topbarHeight
     );
 
     if (!clamped) {
@@ -196,7 +237,7 @@ export function ScreenTour({
     });
   }, [open, currentStep, cardSize.height]);
 
-  // Auto-scroll suave até o alvo ao mudar de passo
+  // Auto-scroll suave até o alvo apenas uma vez por etapa (sem brigar com a rolagem manual)
   useEffect(() => {
     if (!open || !currentStep) return;
 
@@ -206,24 +247,38 @@ export function ScreenTour({
       return;
     }
 
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const behavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth';
+    const stepKey = `${tour.id}:${currentStep.id}`;
+    if (lastScrolledKeyRef.current !== stepKey) {
+      lastScrolledKeyRef.current = stepKey;
 
-    const rect = target.getBoundingClientRect();
-    const vh = window.innerHeight;
-    const mobile = window.innerWidth < 640;
-    const bottomSafe = mobile ? cardSize.height + 24 : 96;
-    const isOutOfView = rect.top < TOPBAR_HEIGHT + 8 || rect.bottom > vh - bottomSafe;
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const behavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth';
 
-    if (isOutOfView) {
-      const isTall = rect.height > vh * 0.58;
-      if (isTall || mobile) {
-        const desiredTop = Math.max(0, window.scrollY + rect.top - (TOPBAR_HEIGHT + 16));
-        window.scrollTo({ top: desiredTop, behavior });
-      } else {
-        target.scrollIntoView({ behavior, block: 'center', inline: 'nearest' });
+      const topbarHeight = getTopbarHeight();
+      const rect = target.getBoundingClientRect();
+      const vh = window.innerHeight;
+      const mobile = window.innerWidth < 640;
+      const bottomSafe = mobile ? cardSize.height + 24 : 96;
+      const isOutOfView =
+        rect.top < topbarHeight + 8 || rect.bottom > vh - bottomSafe;
+
+      if (isOutOfView) {
+        const isTall = rect.height > vh * 0.55;
+        if (isTall || mobile) {
+          const desiredTop = Math.max(
+            0,
+            window.scrollY + rect.top - (topbarHeight + 16)
+          );
+          window.scrollTo({ top: desiredTop, behavior });
+        } else {
+          target.scrollIntoView({
+            behavior,
+            block: 'center',
+            inline: 'nearest',
+          });
+        }
       }
     }
 
@@ -235,9 +290,9 @@ export function ScreenTour({
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [open, currentStep, safeIndex, domTick, measureTarget, cardSize.height]);
+  }, [open, tour.id, currentStep, safeIndex, domTick, measureTarget, cardSize.height]);
 
-  // Os dados de algumas abas montam os alvos após a abertura da apresentação.
+  // Só reavalia etapas opcionais quando a presença real dos alvos mudar no DOM
   useEffect(() => {
     if (!open || typeof MutationObserver === 'undefined') return;
     const main = document.getElementById('main-content');
@@ -248,15 +303,57 @@ export function ScreenTour({
       if (raf) return;
       raf = window.requestAnimationFrame(() => {
         raf = 0;
-        setDomTick((tick) => tick + 1);
+        const nextKey = getStepsPresenceKey(tour.steps);
+        if (nextKey !== presenceKeyRef.current) {
+          presenceKeyRef.current = nextKey;
+          setDomTick((tick) => tick + 1);
+        }
       });
     });
-    observer.observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open'] });
+    observer.observe(main, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['hidden', 'open'],
+    });
     return () => {
       observer.disconnect();
       if (raf) window.cancelAnimationFrame(raf);
     };
-  }, [open]);
+  }, [open, tour.steps]);
+
+  // Encerra o tour automaticamente se outro modal/diálogo (ex.: Alertas, Editar conta) abrir
+  useEffect(() => {
+    if (!open || typeof MutationObserver === 'undefined') return;
+
+    const hasOtherDialog = () => {
+      const dialogs = document.querySelectorAll<HTMLElement>(
+        '[role="dialog"], [role="alertdialog"]'
+      );
+      for (const d of dialogs) {
+        if (d === cardRef.current || cardRef.current?.contains(d)) continue;
+        const r = d.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return true;
+      }
+      return false;
+    };
+
+    let hadOther = hasOtherDialog();
+    const observer = new MutationObserver(() => {
+      const hasNow = hasOtherDialog();
+      if (hasNow && !hadOther) {
+        onClose();
+      }
+      hadOther = hasNow;
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['open', 'aria-hidden'],
+    });
+    return () => observer.disconnect();
+  }, [open, onClose]);
 
   // Observa scroll, resize e mudanças de tamanho do elemento alvo
   useEffect(() => {
@@ -310,6 +407,11 @@ export function ScreenTour({
     return () => observer.disconnect();
   }, [open, safeIndex, tour.id]);
 
+  // Leva o foco ao card ao abrir, para leitores de tela e navegação por teclado
+  useEffect(() => {
+    if (open) cardRef.current?.focus({ preventScroll: true });
+  }, [open, tour.id]);
+
   const goPrev = useCallback(() => {
     setStepIndex((idx) => Math.max(0, idx - 1));
   }, []);
@@ -327,18 +429,12 @@ export function ScreenTour({
     navigate(tour.nextTab.to);
   }, [navigate, tour.nextTab]);
 
-  // Navegação por teclado: ←, →, Enter e Esc
+  // Navegação por teclado: ←, → e Esc (sem conflitar com abas/controles interativos)
   useEffect(() => {
     if (!open) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      const activeEl = document.activeElement as HTMLElement | null;
-      const isTyping =
-        activeEl &&
-        (activeEl.tagName === 'INPUT' ||
-          activeEl.tagName === 'TEXTAREA' ||
-          activeEl.tagName === 'SELECT' ||
-          activeEl.isContentEditable);
+      if (e.defaultPrevented) return;
 
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -346,7 +442,13 @@ export function ScreenTour({
         return;
       }
 
-      if (isTyping) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (isArrowInteractiveElement(activeEl)) return;
+      const focusInsideCard =
+        !activeEl ||
+        activeEl === document.body ||
+        Boolean(cardRef.current?.contains(activeEl));
+      if (!focusInsideCard) return;
 
       if (e.key === 'ArrowRight') {
         e.preventDefault();
@@ -365,10 +467,12 @@ export function ScreenTour({
     return null;
   }
 
+  const topbarHeight = getTopbarHeight();
   const placement = computeTourCardPosition({
     targetRect: spotlight,
     viewport,
     cardSize,
+    topOffset: topbarHeight + 8,
   });
 
   const progressPct = Math.round(((safeIndex + 1) / activeSteps.length) * 100);
@@ -379,7 +483,7 @@ export function ScreenTour({
           left: 12,
           right: 12,
           bottom: 'calc(12px + env(safe-area-inset-bottom))',
-          maxHeight: '56dvh',
+          maxHeight: '52dvh',
         }
       : placement.mode === 'centered'
         ? {
@@ -387,13 +491,13 @@ export function ScreenTour({
             margin: 'auto',
             height: 'fit-content',
             maxHeight: 'calc(100dvh - 32px)',
-            width: 'min(400px, calc(100vw - 32px))',
+            width: 'min(500px, calc(100vw - 32px))',
           }
         : {
             top: placement.top,
             left: placement.left,
-            width: 'min(384px, calc(100vw - 32px))',
-            maxHeight: "calc(100dvh - 84px)",
+            width: 'min(456px, calc(100vw - 32px))',
+            maxHeight: `calc(100dvh - ${topbarHeight + 24}px)`,
           };
 
   return createPortal(
@@ -469,7 +573,7 @@ export function ScreenTour({
           y="0"
           width="100%"
           height="100%"
-          fill="rgba(10, 10, 14, 0.56)"
+          fill="var(--tour-backdrop)"
           mask={`url(#${maskId})`}
         />
       </svg>
@@ -493,28 +597,41 @@ export function ScreenTour({
         ref={cardRef}
         role="dialog"
         aria-modal="false"
+        tabIndex={-1}
         aria-label={`Apresentação interativa: ${tour.screenName}`}
-        className="aurum-tour-card fixed z-[72] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[0_24px_60px_-14px_rgba(0,0,0,0.55)] overflow-y-auto overscroll-contain"
+        className="aurum-tour-card outline-none fixed z-[72] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] overflow-y-auto overscroll-contain"
         style={cardStyle}
       >
-        {/* Barra fina de progresso no topo */}
-        <div className="h-1 w-full bg-[var(--bg-surface-elevated)]">
+        {/* Anúncio completo para leitores de tela */}
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {`${tour.screenName}, passo ${safeIndex + 1} de ${activeSteps.length}. ${currentStep.title}. ${currentStep.summary} Na prática: ${currentStep.tip}${currentStep.tryIt ? ` ${currentStep.tryIt}` : ''}`}
+        </div>
+
+        {/* Barra fina de progresso semântica no topo */}
+        <div
+          role="progressbar"
+          aria-label="Progresso da apresentação"
+          aria-valuemin={1}
+          aria-valuemax={activeSteps.length}
+          aria-valuenow={safeIndex + 1}
+          className="h-1.5 w-full bg-[var(--bg-surface-elevated)]"
+        >
           <div
             className="h-full bg-[var(--accent-gold)] transition-[width] duration-200"
             style={{ width: `${progressPct}%` }}
           />
         </div>
 
-        <div className="p-4 sm:p-5 space-y-3.5">
+        <div className="p-4 sm:p-6 space-y-3.5 sm:space-y-4">
           {/* Cabeçalho compacto: tela atual + contador + fechar */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] text-[11px] font-bold truncate">
-                <Compass className="w-3.5 h-3.5 shrink-0" />
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] text-[13px] font-bold truncate">
+                <Compass className="w-4 h-4 shrink-0" />
                 <span className="truncate">{tour.screenName}</span>
               </span>
-              <span className="text-[11px] font-semibold text-[var(--text-muted)] num shrink-0">
-                {safeIndex + 1} / {activeSteps.length}
+              <span className="text-[13px] font-semibold text-[var(--text-secondary)] num shrink-0">
+                Passo {safeIndex + 1} de {activeSteps.length}
               </span>
             </div>
 
@@ -522,51 +639,55 @@ export function ScreenTour({
               type="button"
               onClick={onClose}
               aria-label="Fechar apresentação (Esc)"
-              className="aurum-btn w-10 h-10 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-elevated)] cursor-pointer shrink-0"
+              className="aurum-btn w-11 h-11 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-elevated)] cursor-pointer shrink-0"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Conteúdo direto e didático */}
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-gold)]">
+          <div className="space-y-2">
+            {isFirst && (
+              <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed pb-1 border-b border-[var(--border-subtle)]">
+                {tour.subtitle}
+              </p>
+            )}
+            <div className="text-xs font-bold uppercase tracking-wider text-[var(--accent-gold)] pt-0.5">
               {currentStep.kicker}
             </div>
-            <h2 className="text-[15px] sm:text-base font-bold text-[var(--text-primary)] leading-snug">
+            <h2 className="text-lg sm:text-[1.25rem] font-extrabold text-[var(--text-primary)] leading-snug">
               {currentStep.title}
             </h2>
-            <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
+            <p className="text-[15px] text-[var(--text-secondary)] leading-[1.65]">
               {currentStep.summary}
             </p>
           </div>
 
           {/* Dica prática */}
-          <div className="flex items-start gap-2 rounded-xl bg-[var(--accent-gold-soft)]/70 border border-[var(--accent-gold)]/20 px-3 py-2.5 text-xs text-[var(--text-primary)] leading-relaxed">
-            <Lightbulb className="w-4 h-4 text-[var(--accent-gold)] shrink-0 mt-0.5" />
+          <div className="flex items-start gap-2.5 rounded-xl bg-[var(--accent-gold-soft)]/70 border border-[var(--accent-gold)]/20 px-3.5 py-3 text-[14px] text-[var(--text-primary)] leading-[1.6]">
+            <Lightbulb className="w-[18px] h-[18px] text-[var(--accent-gold)] shrink-0 mt-0.5" />
             <div>
               <span className="font-bold text-[var(--accent-gold)]">
                 Na prática:{' '}
               </span>
-              <span className="text-[var(--text-secondary)]">
+              <span className="text-[var(--text-primary)]/90">
                 {currentStep.tip}
               </span>
             </div>
           </div>
 
           {currentStep.tryIt && (
-            <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-              <MousePointerClick className="w-3.5 h-3.5 text-[var(--accent-gold)] shrink-0" />
+            <div className="flex items-start gap-2 text-[13px] text-[var(--text-secondary)] leading-snug">
+              <MousePointerClick className="w-4 h-4 text-[var(--accent-gold)] shrink-0 mt-0.5" />
               <span>{currentStep.tryIt}</span>
             </div>
           )}
 
           {/* Indicador interativo de passos (clique para saltar) */}
           {activeSteps.length > 1 && (
-            <div
-              className="flex items-center gap-1.5 pt-0.5"
-              role="tablist"
-              aria-label="Passos da apresentação"
+            <nav
+              className="flex items-center gap-0.5 pt-0.5"
+              aria-label="Etapas da apresentação"
             >
               {activeSteps.map((step, idx) => {
                 const isCurrent = idx === safeIndex;
@@ -574,54 +695,55 @@ export function ScreenTour({
                   <button
                     key={step.id}
                     type="button"
-                    role="tab"
-                    aria-selected={isCurrent}
-                    aria-label={`Ir para passo ${idx + 1}: ${step.title}`}
+                    aria-current={isCurrent ? 'step' : undefined}
+                    aria-label={`Ir para passo ${idx + 1} de ${activeSteps.length}: ${step.title}`}
                     title={`${idx + 1}. ${step.title}`}
                     onClick={() => setStepIndex(idx)}
-                    className={`h-2 rounded-full transition-all duration-150 cursor-pointer ${
-                      isCurrent
-                        ? 'w-6 bg-[var(--accent-gold)]'
-                        : idx < safeIndex
-                          ? 'w-2 bg-[var(--accent-gold)]/55 hover:bg-[var(--accent-gold)]'
-                          : 'w-2 bg-[var(--border-strong)] hover:bg-[var(--text-muted)]'
-                    }`}
-                  />
+                    className="py-2 px-1 flex items-center cursor-pointer rounded-full focus-visible:outline-2"
+                  >
+                    <span
+                      className={`h-2.5 rounded-full transition-all duration-150 ${
+                        isCurrent
+                          ? 'w-7 bg-[var(--accent-gold)]'
+                          : idx < safeIndex
+                            ? 'w-2.5 bg-[var(--accent-gold)]/55 hover:bg-[var(--accent-gold)]'
+                            : 'w-2.5 bg-[var(--border-strong)] hover:bg-[var(--text-muted)]'
+                      }`}
+                    />
+                  </button>
                 );
               })}
-            </div>
+            </nav>
           )}
 
           {/* Controles de navegação */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
             <div className="flex items-center gap-1.5">
               {!isFirst ? (
-                <Button size="sm" variant="ghost" onClick={goPrev}>
+                <Button size="md" variant="ghost" onClick={goPrev}>
                   <ChevronLeft className="w-4 h-4" /> Anterior
                 </Button>
               ) : (
-                <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-                  <Kbd keys="ArrowLeft" />
-                  <Kbd keys="ArrowRight" />
-                  <span>navegar</span>
-                </span>
+                <Button size="md" variant="ghost" onClick={onClose}>
+                  Pular
+                </Button>
               )}
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
               {isLast && tour.nextTab && (
-                <Button size="sm" variant="outline" onClick={handleGoNextTab}>
+                <Button size="md" variant="outline" onClick={handleGoNextTab}>
                   <span>{tour.nextTab.label}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-4 h-4" />
                 </Button>
               )}
 
               {isLast ? (
-                <Button size="sm" onClick={onClose}>
+                <Button size="md" onClick={onClose}>
                   <Check className="w-4 h-4" /> Concluir
                 </Button>
               ) : (
-                <Button size="sm" onClick={goNext}>
+                <Button size="md" onClick={goNext}>
                   Próximo <ChevronRight className="w-4 h-4" />
                 </Button>
               )}
@@ -629,14 +751,14 @@ export function ScreenTour({
           </div>
 
           {/* Atalho discreto no rodapé desktop */}
-          {!isMobile && !isFirst && (
-            <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] pt-0.5">
-              <span className="inline-flex items-center gap-1">
+          {!isMobile && (
+            <div className="flex items-center justify-between text-xs text-[var(--text-muted)] pt-0.5">
+              <span className="inline-flex items-center gap-1.5">
                 <Kbd keys="ArrowLeft" />
                 <Kbd keys="ArrowRight" />
                 <span>navegar</span>
               </span>
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1.5">
                 <Kbd keys="Escape" />
                 <span>sair</span>
               </span>

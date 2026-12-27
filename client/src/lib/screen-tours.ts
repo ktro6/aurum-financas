@@ -52,7 +52,7 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
   dashboard: {
     id: 'dashboard',
     screenName: 'Visão Geral',
-    subtitle: 'Leitura rápida de quanto você pode gastar hoje e o que exige atenção.',
+    subtitle: 'Veja em segundos quanto você pode gastar hoje e o que precisa de atenção.',
     steps: [
       {
         id: 'dash-free-now',
@@ -60,64 +60,73 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
         kicker: 'Decisão diária',
         title: 'Quanto você pode gastar agora',
         summary:
-          'O "Livre agora" soma apenas suas contas líquidas e já desconta as faturas do ciclo atual e as despesas de conta pendentes do mês.',
-        tip: 'Contas de investimento e reserva ficam de fora para não inflar o dinheiro disponível no dia a dia.',
+          'Mostra quanto você pode gastar hoje com segurança: soma suas contas do dia a dia e já desconta faturas abertas e contas pendentes deste mês.',
+        tip: 'Reservas e investimentos ficam de fora para você não confundir dinheiro guardado com dinheiro para gastar.',
       },
       {
         id: 'dash-due-soon',
         selector: '[data-tour="dashboard-due-soon"]',
         kicker: 'Próximos 7 dias',
-        title: 'Vence em breve (e atrasos)',
+        title: 'O que vence em breve',
         summary:
-          'Lista em ordem de urgência todas as faturas fechadas em aberto ou atrasadas e as despesas de conta que vencem nos próximos 7 dias.',
-        tip: 'Você pode dar baixa ou pagar uma fatura direto por aqui usando os botões da lista.',
-        tryIt: 'Faturas atrasadas aparecem no topo em vermelho para você nunca perder um prazo.',
+          'Lista, por urgência, as faturas fechadas, as atrasadas e as despesas que vencem nos próximos 7 dias.',
+        tip: 'Use os botões da própria lista para pagar ou dar baixa sem sair da tela.',
+        tryIt: 'Itens atrasados aparecem no topo, em vermelho.',
       },
       {
         id: 'dash-kpis',
         selector: '[data-tour="dashboard-kpis"]',
         kicker: 'Resumo do mês',
-        title: 'Indicadores clicáveis do período',
+        title: 'Receitas, despesas e faturas',
         summary:
-          'Mostra Receitas, Despesas e Próximas Faturas do mês selecionado no seletor acima, sem contar transferências nem pagamentos de fatura em dobro.',
-        tip: 'Clique em qualquer um destes 3 cartões para abrir o extrato já filtrado ou ir direto às faturas.',
+          'Totais do mês escolhido no seletor de mês. Transferências e pagamentos de fatura não são somados duas vezes.',
+        tip: 'Clique em um cartão para abrir o extrato já filtrado ou ir direto às faturas.',
       },
       {
         id: 'dash-health',
         selector: '[data-tour="dashboard-health"]',
         kicker: 'Saúde financeira',
-        title: 'Reserva de Emergência e 6 Baldes',
+        title: 'Reserva de emergência e 6 Baldes',
         summary:
-          'À esquerda você acompanha quantos meses de custo de vida sua reserva cobre; à direita, como sua renda está distribuída nos 6 baldes.',
-        tip: 'Clique em qualquer um dos blocos para ajustar sua meta de reserva ou os percentuais da renda.',
+          'À esquerda: por quantos meses sua reserva cobre o custo de vida. À direita: como sua renda se divide nos 6 baldes.',
+        tip: 'Clique em um bloco para ajustar a meta da reserva ou os percentuais.',
       },
       {
         id: 'dash-cards',
         selector: '[data-tour="dashboard-cards"]',
         optional: true,
         kicker: 'Cartões de crédito',
-        title: 'Fatura fechada vs. aberta',
+        title: 'Fatura fechada e fatura aberta',
         summary:
-          'Separa o valor que já fechou para pagar (com a data de vencimento) do que ainda está acumulando no ciclo aberto.',
-        tip: 'Clique em qualquer linha para abrir os lançamentos daquela fatura específica.',
+          'Fechada é a fatura pronta para pagar, com data de vencimento. Aberta é o que ainda está acumulando no ciclo atual.',
+        tip: 'Clique em uma linha para ver as compras daquela fatura.',
       },
       {
         id: 'dash-recent',
         selector: '[data-tour="dashboard-recent"]',
         kicker: 'Movimento diário',
-        title: 'Últimos lançamentos pela data real',
+        title: 'Últimos lançamentos',
         summary:
-          'Exibe suas movimentações mais recentes imediatamente após salvar — mesmo compras no cartão que vão cair na fatura do mês seguinte.',
-        tip: 'Para ver gráficos de 6 meses e despesas por categoria, expanda "Análises e Histórico" logo abaixo.',
+          'Mostra suas movimentações mais recentes pela data real da compra, mesmo as que cairão na fatura do mês seguinte.',
+        tip: 'Assim você confirma imediatamente que uma despesa foi salva, sem precisar procurar no extrato.',
+      },
+      {
+        id: 'dash-analytics',
+        selector: '[data-tour="dashboard-analytics"]',
+        kicker: 'Visão de tendência',
+        title: 'Análises e histórico de 6 meses',
+        summary:
+          'Expanda este bloco para comparar receitas e despesas dos últimos 6 meses, ver gastos por categoria e prever faturas futuras.',
+        tip: 'Ótimo para identificar em quais categorias o dinheiro mais sai antes do mês terminar.',
       },
       {
         id: 'dash-quick-add',
         selector: '[data-tour="global-quick-add"]',
         kicker: 'Atalho rápido',
-        title: 'Lance em segundos de qualquer tela',
+        title: 'Registre um lançamento de qualquer tela',
         summary:
-          'Este botão dourado abre o lançamento rápido para despesas, receitas, parcelamentos e transferências.',
-        tip: 'No teclado, basta apertar N em qualquer tela para abrir o formulário instantaneamente.',
+          'O botão dourado abre o formulário para despesa, receita, compra parcelada ou transferência.',
+        tip: 'Pelo teclado, aperte N em qualquer tela. Ctrl+K abre a busca de comandos.',
       },
     ],
   },
@@ -125,35 +134,35 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
   'wallet-contas': {
     id: 'wallet-contas',
     screenName: 'Carteira · Contas',
-    subtitle: 'Organize contas bancárias, dinheiro, poupança e investimentos.',
+    subtitle: 'Cadastre suas contas bancárias, dinheiro, poupança e investimentos.',
     nextTab: { label: 'Próxima aba: Cartões', to: '/carteira?tab=cartoes' },
     steps: [
       {
         id: 'wallet-tabs',
         selector: '[data-tour="wallet-tabs"]',
         kicker: 'Navegação',
-        title: 'Contas, Cartões e Faturas em um só lugar',
+        title: 'Quatro abas na Carteira',
         summary:
-          'Use estas abas para alternar entre seus saldos bancários, o limite dos cartões e o detalhamento mensal de cada fatura.',
-        tip: 'O seletor de mês à direita muda o período exibido nas faturas sem afetar o saldo real das contas.',
+          'Contas guarda seus saldos, Cartões mostra limites, Faturas detalha cada ciclo e Dívidas acompanha parcelas em aberto.',
+        tip: 'O seletor de mês muda só o período das faturas. O saldo das contas é sempre o atual.',
       },
       {
         id: 'wallet-kpis',
         selector: '[data-tour="wallet-kpis"]',
         kicker: 'Panorama geral',
-        title: 'Saldo consolidado, faturas e limite',
+        title: 'Saldo total, faturas e limite',
         summary:
-          'Resume o patrimônio líquido das contas incluídas no total, o aberto em faturas do mês e o limite ainda disponível nos cartões.',
-        tip: 'Contas marcadas como "oculta no total" continuam funcionando, mas não entram nessa soma.',
+          'Soma o saldo das contas incluídas no total, o valor aberto em faturas no mês e o limite ainda livre nos cartões.',
+        tip: 'Uma conta marcada como "oculta no total" continua funcionando, mas fica fora desta soma.',
       },
       {
         id: 'wallet-accounts-list',
         selector: '[data-tour="wallet-accounts-list"]',
-        kicker: 'Gestão de contas',
-        title: 'Saldos automáticos e regra do "Livre agora"',
+        kicker: 'Suas contas',
+        title: 'Saldo automático e controle do Livre agora',
         summary:
-          'Cada conta soma automaticamente o saldo inicial com seus lançamentos pagos. Ao editar, você define se ela compõe o "Livre agora".',
-        tip: 'Encerrou uma conta antiga? Use "Arquivar" para tirá-la dos formulários preservando todo o histórico.',
+          'O saldo atual é calculado sozinho: saldo inicial mais lançamentos pagos. Ao editar, escolha se a conta entra no saldo total e no "Livre agora".',
+        tip: 'Desmarque "Livre agora" em contas de reserva ou investimento. Se encerrar uma conta, use "Arquivar" para preservar o histórico.',
       },
     ],
   },
@@ -161,17 +170,17 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
   'wallet-cartoes': {
     id: 'wallet-cartoes',
     screenName: 'Carteira · Cartões',
-    subtitle: 'Controle limite utilizado, fechamento e ciclo de cada cartão.',
+    subtitle: 'Acompanhe limite, fechamento e vencimento de cada cartão.',
     nextTab: { label: 'Próxima aba: Faturas', to: '/carteira?tab=faturas' },
     steps: [
       {
         id: 'wallet-cards-kpis',
         selector: '[data-tour="wallet-kpis"]',
-        kicker: 'Limite global',
+        kicker: 'Limite total',
         title: 'Limite disponível somado',
         summary:
-          'O limite livre desconta automaticamente todas as compras e parcelas ainda não pagas em cada cartão ativo.',
-        tip: 'Assim que você registra o pagamento de uma fatura, o limite é liberado na hora.',
+          'O limite livre já desconta as compras e parcelas ainda não pagas de cada cartão ativo.',
+        tip: 'Ao registrar o pagamento de uma fatura, o limite volta na hora.',
       },
       {
         id: 'wallet-cards-header',
@@ -179,18 +188,18 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
         kicker: 'Ciclo automático',
         title: 'Fechamento e vencimento definem a fatura',
         summary:
-          'Ao cadastrar um cartão, os dias de fechamento e vencimento calculam sozinhos em qual fatura cada compra (ou parcela) entra.',
-        tip: 'Configure uma conta padrão de pagamento no cartão para quitar faturas em apenas 1 clique.',
+          'Com os dias de fechamento e vencimento, o Aurum calcula em qual fatura cada compra cai: antes do fechamento entra na fatura atual; depois, na próxima.',
+        tip: 'Defina uma conta padrão de pagamento para quitar a fatura com um clique.',
       },
       {
         id: 'wallet-cards-grid',
         selector: '[data-tour="wallet-cards-grid"]',
         optional: true,
-        kicker: 'Leitura direta',
-        title: 'Fatura fechada vs. aberta em cada cartão',
+        kicker: 'Cada cartão',
+        title: 'Uso do limite e faturas',
         summary:
-          'Cada card mostra a barra de uso do limite e separa o valor fechado (pronto para pagar) do valor aberto em acumulação.',
-        tip: 'Clique direto na linha da fatura ou em "Ver próxima fatura" para abrir os lançamentos daquele ciclo.',
+          'Cada cartão mostra a barra de uso do limite, o valor da fatura fechada (pronta para pagar) e o da aberta (ainda acumulando).',
+        tip: 'Clique na fatura ou em "Ver próxima fatura" para abrir as compras daquele ciclo.',
       },
     ],
   },
@@ -198,32 +207,31 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
   'wallet-faturas': {
     id: 'wallet-faturas',
     screenName: 'Carteira · Faturas',
+    subtitle: 'Confira os gastos de cada ciclo e pague a fatura sem contar duas vezes.',
     nextTab: { label: 'Próxima aba: Dívidas', to: '/carteira?tab=compromissos' },
-    subtitle: 'Confira os gastos do ciclo e pague a fatura sem dupla contagem.',
     steps: [
       {
         id: 'wallet-inv-selector',
         selector: '[data-tour="wallet-invoice-selector"]',
         fallbackSelector: '[data-tour="wallet-faturas-section"]',
-        kicker: 'Seleção rápida',
-        title: 'Cartão e atalhos Fechada / Aberta',
+        kicker: 'Escolha a fatura',
+        title: 'Cartão, fatura fechada ou aberta',
         summary:
-          'Ao abrir esta aba, o Aurum já seleciona a próxima fatura a pagar. Alterne entre cartões ou pule direto para a fatura fechada ou aberta.',
-        tip: 'Você também pode usar o seletor de mês no topo para consultar faturas passadas ou parcelas futuras.',
+          'Ao abrir a aba, a próxima fatura a pagar já vem selecionada. Troque de cartão ou alterne entre fechada e aberta pelos atalhos.',
+        tip: 'Use o seletor de mês no topo para consultar faturas passadas ou parcelas futuras.',
       },
       {
         id: 'wallet-inv-detail',
         selector: '[data-tour="wallet-invoice-detail"]',
         optional: true,
-        kicker: 'Sem dupla contagem',
-        title: 'Pague a fatura em 1 clique',
+        kicker: 'Detalhe e pagamento',
+        title: 'Pague total ou parcial sem contar duas vezes',
         summary:
-          'Aqui ficam todas as compras à vista, parcelas e pagamentos daquele ciclo. O botão "Pagar fatura" já vem pré-preenchido com o valor em aberto.',
-        tip: 'O pagamento debita sua conta bancária sem duplicar as despesas nos relatórios, pois cada compra já foi contabilizada.',
+          'Veja compras à vista, parcelas e pagamentos do ciclo. O botão "Pagar fatura" já traz o valor em aberto e aceita pagamento parcial.',
+        tip: 'O pagamento sai da conta sem duplicar a despesa nos relatórios, porque cada compra já foi contabilizada.',
       },
     ],
   },
-
 
   'wallet-compromissos': {
     id: 'wallet-compromissos',
@@ -234,26 +242,29 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
         id: 'debt-summary',
         selector: '[data-tour="debt-summary"]',
         kicker: 'Visão geral',
-        title: 'Total em aberto',
-        summary: 'Veja quanto ainda falta pagar. O total reúne as parcelas pendentes de todos os compromissos.',
-        tip: 'Use Novo compromisso para cadastrar uma compra antiga e indicar as primeiras parcelas já pagas.',
+        title: 'Dívidas fora dos seus cartões',
+        summary:
+          'Use esta aba para empréstimos, compras no cartão de outra pessoa ou parcelas antigas. O total soma tudo o que ainda falta pagar.',
+        tip: 'Ao cadastrar uma dívida já começada, informe quantas parcelas foram pagas antes para não descontar o valor de novo do saldo.',
       },
       {
         id: 'debt-list',
         selector: '[data-tour="debt-list"]',
         kicker: 'Acompanhamento',
         title: 'Em aberto e quitadas',
-        summary: 'Alterne entre os dois filtros para consultar os próximos vencimentos e o histórico de quitações.',
-        tip: 'Abra Ver cronograma para conferir cada parcela da dívida.',
+        summary:
+          'Alterne entre os dois filtros para ver os próximos vencimentos ou consultar o histórico de quitações.',
+        tip: 'Abra "Ver cronograma" para conferir cada parcela ou "Histórico de quitações" para estornar um pagamento se precisar.',
       },
       {
         id: 'debt-payment',
         selector: '[data-tour="debt-payment"]',
         optional: true,
         kicker: 'Quitação',
-        title: 'Quitar parcelas juntas',
-        summary: 'Selecione as parcelas e confira o total e o impacto no saldo antes de confirmar.',
-        tip: 'Use a opção de pagamento já refletido no saldo para evitar um segundo desconto na conta.',
+        title: 'Pague várias parcelas de uma vez',
+        summary:
+          'Marque as parcelas e confira o total e o efeito no saldo antes de confirmar.',
+        tip: 'Para excluir um compromisso que já teve pagamento, estorne o pagamento primeiro no histórico.',
       },
     ],
   },
@@ -261,7 +272,7 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
   'transactions-lancamentos': {
     id: 'transactions-lancamentos',
     screenName: 'Extrato · Lançamentos',
-    subtitle: 'Pesquise, filtre, dê baixa e edite movimentações do mês.',
+    subtitle: 'Pesquise, filtre, dê baixa e edite as movimentações do mês.',
     nextTab: {
       label: 'Próxima aba: Recorrências',
       to: '/lancamentos?tab=recorrencias',
@@ -271,38 +282,38 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
         id: 'tx-tabs',
         selector: '[data-tour="tx-tabs"]',
         kicker: 'Navegação',
-        title: 'Extrato do mês e Contas Fixas',
+        title: 'Extrato e Recorrências',
         summary:
-          'Alterne entre todos os lançamentos do mês escolhido e as regras de contas recorrentes e assinaturas.',
-        tip: 'Use o seletor de mês à direita para consultar meses anteriores ou conferir lançamentos futuros já agendados.',
+          'Lançamentos mostra tudo o que aconteceu no mês. Recorrências guarda as regras de contas fixas e assinaturas.',
+        tip: 'Use o seletor de mês para voltar no tempo ou ver lançamentos futuros já agendados.',
       },
       {
         id: 'tx-filters',
         selector: '[data-tour="tx-filters"]',
         kicker: 'Busca e filtros',
-        title: 'Encontre qualquer lançamento em segundos',
+        title: 'Encontre qualquer lançamento',
         summary:
-          'Pesquise por descrição, categoria, conta ou cartão e combine filtros rápidos como Despesas, Receitas, Parceladas ou Pendentes.',
-        tip: 'O filtro "Pendentes" ajuda a revisar rapidamente o que ainda falta pagar ou receber no mês.',
-        tryIt: 'Experimente clicar em qualquer chip de filtro para testar ao vivo.',
+          'Busque por descrição, categoria, conta ou cartão e combine filtros como Despesas, Receitas, Parceladas e Pendentes.',
+        tip: '"Pendentes" mostra o que ainda falta pagar ou receber no mês.',
+        tryIt: 'Clique em um filtro para ver o resultado na hora.',
       },
       {
         id: 'tx-totals',
         selector: '[data-tour="tx-totals"]',
-        kicker: 'Totais vivos',
-        title: 'Soma automática do que está filtrado',
+        kicker: 'Totais',
+        title: 'Soma do que está filtrado',
         summary:
-          'Receitas, Despesas e Balanço refletem exatamente o filtro atual — sempre ignorando transferências e pagamentos de fatura.',
-        tip: 'Ótimo para descobrir quanto você gastou em uma busca específica (ex.: digitando "Uber" ou "Mercado").',
+          'Receitas, Despesas e Balanço seguem o filtro atual e ignoram transferências e pagamentos de fatura.',
+        tip: 'Digite "Mercado" na busca para saber quanto você gastou com isso no mês.',
       },
       {
         id: 'tx-table',
         selector: '[data-tour="tx-table"]',
         kicker: 'Ações rápidas',
-        title: 'Baixa em 1 clique e edição inteligente',
+        title: 'Dê baixa e edite',
         summary:
-          'Clique no selo "Pago / Pendente" para alternar o status na hora. Ao editar a data ou o cartão de uma compra à vista, a fatura é recalculada automaticamente.',
-        tip: 'Em compras parceladas, o menu de exclusão permite apagar apenas uma parcela ou o parcelamento inteiro.',
+          'Clique no selo "Pago / Pendente" para trocar o status. Se mudar a data ou o cartão de uma compra à vista, a fatura é recalculada.',
+        tip: 'Em compras parceladas, você escolhe apagar só uma parcela ou o parcelamento inteiro.',
       },
     ],
   },
@@ -316,19 +327,19 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
         id: 'tx-rec-header',
         selector: '[data-tour="tx-recurring-header"]',
         kicker: 'Automação',
-        title: 'Contas fixas lançadas automaticamente',
+        title: 'Contas fixas que se repetem sempre',
         summary:
-          'Cadastre despesas ou receitas semanais, mensais ou anuais uma única vez. O Aurum gera as ocorrências do mês automaticamente ao abrir o painel ou extrato.',
-        tip: 'Se quiser antecipar ou conferir manualmente um mês futuro, use o botão "Sincronizar".',
+          'Use Recorrências para valores contínuos (salário, aluguel, internet, streaming). Para compras com número fixo de parcelas, lance pelo botão "+" como parcelada.',
+        tip: 'O Aurum gera os lançamentos ao abrir o painel ou o extrato. Para conferir ou antecipar um mês, use "Sincronizar".',
       },
       {
         id: 'tx-rec-body',
         selector: '[data-tour="tx-recurring-body"]',
-        kicker: 'Sem retrabalho',
-        title: 'Excluiu um mês? Ele não volta',
+        kicker: 'Suas regras',
+        title: 'Pause, edite ou remova sem perder histórico',
         summary:
-          'Cada regra mostra frequência, valor e conta/cartão vinculados. Você pode pausar, editar ou remover uma regra sem apagar lançamentos antigos.',
-        tip: 'Se você apagar uma ocorrência pontual no extrato (ex.: cancelou naquele mês), o sistema registra e não recria sozinho.',
+          'Cada regra mostra frequência, valor e conta ou cartão. Mudar ou remover uma regra não apaga lançamentos antigos.',
+        tip: 'Se você apagar um lançamento de um mês específico, o Aurum respeita e não o recria.',
       },
     ],
   },
@@ -346,28 +357,28 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
         id: 'budget-tabs',
         selector: '[data-tour="budget-tabs"]',
         kicker: 'Planejamento',
-        title: 'Três visões do seu orçamento',
+        title: 'Três visões do orçamento',
         summary:
-          'Comece pela Divisão da Renda (%) nos 6 Baldes, detalhe limites em Tetos por Categoria e organize a estrutura em Categorias.',
-        tip: 'Tudo aqui responde ao seletor de mês no canto direito para você comparar sua evolução mês a mês.',
+          '6 Baldes divide a renda em percentuais. Tetos define o limite de cada categoria. Categorias organiza a estrutura de despesas e receitas.',
+        tip: 'Tudo responde ao seletor de mês, então dá para comparar a evolução mês a mês.',
       },
       {
         id: 'auvp-kpis',
         selector: '[data-tour="auvp-kpis"]',
-        kicker: 'Renda-base inteligente',
-        title: 'Base de cálculo transparente + meta de investimento',
+        kicker: 'Renda-base',
+        title: 'De onde vem a base de cálculo',
         summary:
-          'A renda-base usa o realizado do mês, receitas recorrentes previstas ou o mês anterior (sempre indicado no selo) para evitar metas zeradas no início do mês.',
-        tip: 'Clique em "Ajustar" se preferir fixar manualmente uma renda-base para o cálculo dos baldes.',
+          'A renda-base usa o que você já recebeu no mês, as receitas recorrentes previstas ou o mês anterior. O selo indica qual foi usada.',
+        tip: 'Clique em "Ajustar" para fixar uma renda-base manualmente.',
       },
       {
         id: 'auvp-buckets',
         selector: '[data-tour="auvp-buckets"]',
         kicker: 'Os 6 Baldes',
-        title: 'Distribuição automática por categoria e aportes',
+        title: 'Cada gasto cai no balde da sua categoria',
         summary:
-          'Cada gasto cai no balde da sua categoria. Transferências para contas de Investimento entram automaticamente em Liberdade Financeira e aportes em caixinhas vão para Metas.',
-        tip: 'Clique em "Configurar % e Renda" para adaptar os percentuais dos 6 baldes à sua realidade.',
+          'Transferências para contas de Investimento entram em Liberdade Financeira. Aportes em caixinhas entram em Metas.',
+        tip: 'Se aparecer o aviso de "lançamentos sem balde", clique em "Classificar categorias" para manter os percentuais precisos.',
       },
     ],
   },
@@ -375,7 +386,7 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
   'budget-orcamento': {
     id: 'budget-orcamento',
     screenName: 'Orçamento · Tetos',
-    subtitle: 'Defina limites mensais individuais para categorias específicas.',
+    subtitle: 'Defina um limite mensal para cada categoria.',
     nextTab: {
       label: 'Próxima aba: Categorias',
       to: '/orcamento?tab=categorias',
@@ -385,19 +396,19 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
         id: 'budget-caps-kpis',
         selector: '[data-tour="budget-caps-kpis"]',
         kicker: 'Visão consolidada',
-        title: 'Planejado, Realizado e Margem',
+        title: 'Limites em reais por categoria',
         summary:
-          'Compara a soma de todos os tetos definidos no mês com o total já gasto nessas categorias, mostrando quanto ainda resta de folga.',
-        tip: 'Gastos em subcategorias são somados automaticamente no teto da categoria pai.',
+          'Enquanto os 6 Baldes dividem sua renda em percentuais, os Tetos definem um limite exato em reais para gastos específicos (como Mercado ou Delivery).',
+        tip: 'Gastos de subcategorias entram automaticamente no teto da categoria pai.',
       },
       {
         id: 'budget-caps-list',
         selector: '[data-tour="budget-caps-list"]',
         kicker: 'Controle visual',
-        title: 'Semáforo de limites por categoria',
+        title: 'Barras que mudam de cor',
         summary:
-          'As barras mudam de cor conforme o uso: verde até 75%, amarelo até 95% e vermelho acima de 100%.',
-        tip: 'No início de cada mês, clique em "Copiar mês anterior" para trazer todos os seus tetos em 1 clique.',
+          'Verde até 75% do teto, amarelo até 95% e vermelho a partir de 100%.',
+        tip: 'No início do mês, use "Copiar mês anterior" para repetir todos os tetos de uma vez.',
       },
     ],
   },
@@ -411,10 +422,10 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
         id: 'budget-cat-card',
         selector: '[data-tour="budget-categories-card"]',
         kicker: 'Organização',
-        title: 'Hierarquia e mapeamento dos 6 baldes',
+        title: 'Categorias, subcategorias e baldes',
         summary:
-          'Alterne entre categorias de Despesas e Receitas, crie subcategorias e defina cores, ícones e a qual dos 6 baldes cada despesa pertence.',
-        tip: 'Manter todas as categorias de despesa vinculadas a um balde evita alertas de "lançamentos sem balde".',
+          'Alterne entre Despesas e Receitas, crie subcategorias e escolha cor, ícone e o balde de cada despesa.',
+        tip: 'Ao criar uma subcategoria, você pode deixá-la herdar o balde da categoria pai para economizar trabalho.',
       },
     ],
   },
@@ -422,42 +433,42 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
   goals: {
     id: 'goals',
     screenName: 'Metas & Reserva',
-    subtitle: 'Proteja seu custo de vida e acompanhe o progresso das suas caixinhas.',
+    subtitle: 'Proteja seu custo de vida e acompanhe o progresso das suas metas.',
     steps: [
       {
         id: 'goals-emergency',
         selector: '[data-tour="goals-emergency"]',
         kicker: 'Segurança',
-        title: 'Termômetro da Reserva de Emergência',
+        title: 'Reserva de emergência',
         summary:
-          'Calcula quantos meses do seu custo de vida estão cobertos somando as contas e metas que você escolher.',
-        tip: 'Clique em "Configurar" no card para ajustar a meta em meses (ex.: 6 ou 12 meses) ou a base de custo mensal.',
+          'Mostra por quantos meses do seu custo de vida a reserva dá conta, somando as contas e metas que você escolher.',
+        tip: 'Clique em "Configurar" para definir a meta em meses (por exemplo, 6 ou 12) e a base de custo mensal.',
       },
       {
         id: 'goals-kpis',
         selector: '[data-tour="goals-kpis"]',
-        kicker: 'Progresso global',
-        title: 'Quanto você já acumulou em metas',
+        kicker: 'Progresso geral',
+        title: 'Quanto você já guardou',
         summary:
-          'Consolida o valor guardado em todas as suas caixinhas, o objetivo somado e a quantidade de metas ativas.',
-        tip: 'Aportes em metas são contabilizados automaticamente no balde "Metas" da Divisão da Renda.',
+          'Reúne o valor guardado em todas as metas, o objetivo somado e quantas metas estão ativas.',
+        tip: 'Aportes em metas entram automaticamente no balde "Metas" da divisão da renda.',
       },
       {
         id: 'goals-grid',
         selector: '[data-tour="goals-grid"]',
-        kicker: 'Caixinhas na prática',
-        title: 'Aportes, resgates e controle lógico',
+        kicker: 'Suas metas',
+        title: 'Aportes e resgates',
         summary:
-          'Em cada meta você acompanha o percentual concluído, o histórico e pode registrar aportes ou resgates.',
-        tip: 'Ao aportar, escolha se quer apenas marcar o valor na meta (controle lógico) ou também gerar a transferência real entre contas.',
+          'Ao guardar dinheiro em uma meta, você decide se quer só acompanhar o valor aqui (sem mexer no saldo) ou também transferir de verdade entre suas contas.',
+        tip: 'A cada aporte ou resgate, o percentual concluído e o histórico são atualizados na hora.',
       },
     ],
   },
 
   'settings-importar': {
     id: 'settings-importar',
-    screenName: 'Configurações · Importar',
-    subtitle: 'Traga extratos CSV ou OFX do seu banco com proteção contra duplicatas.',
+    screenName: 'Ferramentas · Importar',
+    subtitle: 'Traga extratos CSV ou OFX do seu banco sem duplicar lançamentos.',
     nextTab: {
       label: 'Próxima aba: Backup & Exportação',
       to: '/ferramentas?tab=backup',
@@ -466,89 +477,179 @@ export const SCREEN_TOURS: Record<string, ScreenTourDefinition> = {
       {
         id: 'settings-tabs',
         selector: '[data-tour="settings-tabs"]',
-        kicker: 'Ferramentas',
-        title: 'Importação, Backup e Conta',
+        kicker: 'Navegação',
+        title: 'Cinco abas de ferramentas',
         summary:
-          'Reúne todas as rotinas de entrada e saída de dados do seu livro financeiro, além do gerenciamento de usuários.',
-        tip: 'Você também pode chegar direto a qualquer uma dessas abas pela Paleta de Comandos (Ctrl+K).',
+          'Importar, Backup, Conta & Família, Alertas e MCP & Agentes: tudo para entrada e saída de dados, avisos e acessos.',
+        tip: 'Ctrl+K abre a paleta de comandos e leva direto a qualquer aba.',
       },
       {
         id: 'settings-import-card',
         selector: '[data-tour="settings-import-card"]',
         kicker: 'Importação segura',
-        title: 'Prévia inteligente com detecção de duplicatas',
+        title: 'Revise seu extrato antes de salvar',
         summary:
-          'Escolha a conta ou cartão de destino e envie seu arquivo CSV ou OFX. O sistema lê as colunas, identifica duplicatas automaticamente e deixa você revisar antes de salvar.',
-        tip: 'Linhas já existentes na base vêm desmarcadas por padrão para evitar lançamentos repetidos.',
+          'Baixe o extrato CSV ou OFX no app do seu banco, escolha a conta ou o cartão de destino e confira a prévia com detecção automática de duplicatas.',
+        tip: 'Confirme sempre a conta de destino antes de salvar. Linhas já existentes vêm desmarcadas para não repetir lançamentos.',
       },
       {
         id: 'settings-import-history',
         selector: '[data-tour="settings-import-history"]',
         optional: true,
         kicker: 'Rede de segurança',
-        title: 'Desfaça um lote inteiro em 1 clique',
+        title: 'Desfaça uma importação inteira',
         summary:
-          'Cada arquivo importado fica registrado aqui com a contagem de itens importados e duplicatas ignoradas.',
-        tip: 'Importou na conta errada? Clique em "Desfazer lote" e os lançamentos e saldos voltam exatamente como estavam.',
+          'Cada arquivo importado fica registrado com a quantidade de itens importados e de duplicatas ignoradas.',
+        tip: 'Importou na conta errada? Use "Desfazer lote" e tudo volta como estava.',
       },
     ],
   },
 
   'settings-backup': {
     id: 'settings-backup',
-    screenName: 'Configurações · Backup',
-    subtitle: 'Exporte seus dados quando quiser em SQLite, JSON ou CSV.',
+    screenName: 'Ferramentas · Backup',
+    subtitle: 'Proteja seus dados com backups automáticos, exportação e restauração.',
     nextTab: {
       label: 'Próxima aba: Conta & Família',
       to: '/ferramentas?tab=usuarios',
     },
     steps: [
       {
+        id: 'settings-backup-auto',
+        selector: '[data-tour="settings-backup-auto"]',
+        kicker: 'Proteção automática',
+        title: 'Snapshots periódicos no disco',
+        summary:
+          'Ative o backup automático para o Aurum gerar cópias consistentes do banco e manter apenas as mais recentes conforme a retenção definida.',
+        tip: 'Use "Gerar snapshot agora" antes de fazer grandes importações ou mudanças.',
+      },
+      {
         id: 'settings-backup-grid',
         selector: '[data-tour="settings-backup-grid"]',
         kicker: 'Seus dados são seus',
-        title: 'Três formatos de backup e exportação',
+        title: 'Quando usar .db, .json ou .csv',
         summary:
-          'Baixe um snapshot íntegro do banco SQLite (.db), uma cópia estruturada em JSON ou uma planilha CSV pronta para Excel e LibreOffice.',
-        tip: 'Faça um download periódico do arquivo .db para manter uma cópia local completa de segurança.',
+          'Use .db para cópia total e restauração no servidor, .json para restaurar dados pela própria tela ou .csv para abrir no Excel e LibreOffice.',
+        tip: 'Guarde periodicamente uma cópia do arquivo .db fora deste computador.',
+      },
+      {
+        id: 'settings-backup-restore',
+        selector: '[data-tour="settings-backup-restore"]',
+        optional: true,
+        kicker: 'Recuperação',
+        title: 'Restaurar um backup .json',
+        summary:
+          'Apenas administradores veem este bloco. Ao enviar um .json, você confere a contagem de itens antes de substituir os dados financeiros atuais.',
+        tip: 'Usuários e senhas atuais são mantidos. Baixe um backup antes de confirmar.',
+      },
+      {
+        id: 'settings-backup-reset',
+        selector: '[data-tour="settings-backup-reset"]',
+        optional: true,
+        kicker: 'Zona de perigo',
+        title: 'Limpar dados financeiros (Reset)',
+        summary:
+          'Apaga contas, cartões, lançamentos, dívidas, orçamentos e metas para recomeçar do zero, mantendo seu usuário e as categorias padrão.',
+        tip: 'Antes de apagar, o Aurum salva automaticamente um snapshot .db de segurança.',
       },
     ],
   },
 
   'settings-usuarios': {
     id: 'settings-usuarios',
-    screenName: 'Configurações · Conta & Família',
+    screenName: 'Ferramentas · Conta & Família',
     subtitle: 'Gerencie sua senha e o acesso compartilhado da família.',
     nextTab: {
-      label: 'Próxima aba: MCP & Agentes',
-      to: '/ferramentas?tab=mcp',
+      label: 'Próxima aba: Alertas',
+      to: '/ferramentas?tab=alertas',
     },
     steps: [
       {
         id: 'settings-users-grid',
         selector: '[data-tour="settings-users-grid"]',
         kicker: 'Acesso e segurança',
-        title: 'Senha pessoal e membros da família',
+        title: 'Senha pessoal e perfis da família',
         summary:
-          'Atualize sua senha quando precisar e, se tiver perfil administrador, adicione ou remova membros familiares compartilhando o mesmo livro financeiro.',
-        tip: 'Cada pessoa entra com seu próprio e-mail e senha mantendo os dados sincronizados no mesmo espaço.',
+          'Qualquer pessoa pode alterar a própria senha aqui. Administradores também adicionam ou removem membros que compartilham o mesmo livro financeiro.',
+        tip: 'Membros acompanham e lançam dados; ações críticas (backup .db, canais de alerta e reset) ficam restritas a administradores.',
+      },
+    ],
+  },
+
+  'settings-alertas': {
+    id: 'settings-alertas',
+    screenName: 'Ferramentas · Alertas',
+    subtitle: 'Receba avisos antes de faturas e contas vencerem.',
+    nextTab: {
+      label: 'Próxima aba: MCP & Agentes',
+      to: '/ferramentas?tab=mcp',
+    },
+    steps: [
+      {
+        id: 'settings-alerts-rules',
+        selector: '[data-tour="settings-alerts-rules"]',
+        kicker: 'Regras',
+        title: 'O que e com quanta antecedência avisar',
+        summary:
+          'Ative o monitoramento e escolha a janela de antecedência e os tipos de aviso: faturas, contas fixas e compromissos.',
+        tip: 'Os avisos aparecem no sino do topo da tela, mesmo sem nenhum canal externo configurado.',
+      },
+      {
+        id: 'settings-alerts-channels',
+        selector: '[data-tour="settings-alerts-channels"]',
+        optional: true,
+        kicker: 'Canais externos',
+        title: 'Telegram, Discord e Webhook',
+        summary:
+          'Opcional: envie os mesmos avisos para fora do aplicativo. Só administradores podem configurar canais ou disparar testes.',
+        tip: 'As credenciais ficam apenas no banco local e não entram nos backups JSON.',
+      },
+      {
+        id: 'settings-alerts-preview',
+        selector: '[data-tour="settings-alerts-preview"]',
+        kicker: 'Conferência ao vivo',
+        title: 'Prévia do que será avisado',
+        summary:
+          'Mostra exatamente quais faturas, contas fixas e dívidas entram na janela de dias atual antes mesmo de ativar canais externos.',
+        tip: 'Ajuste os dias de antecedência acima e salve para atualizar esta lista.',
       },
     ],
   },
 
   'settings-mcp': {
     id: 'settings-mcp',
-    screenName: 'Configurações · MCP & Agentes',
-    subtitle: 'Conecte Meta Muse, Muse Code, Claude e outros agentes com segurança.',
+    screenName: 'Ferramentas · MCP & Agentes',
+    subtitle: 'Conecte assistentes de IA ao Aurum com permissões controladas.',
     steps: [
       {
-        id: 'settings-mcp-panel',
-        selector: '[data-tour="settings-mcp-panel"]',
-        kicker: 'Integração IA segura',
-        title: 'Tokens com escopos, OAuth 2.1 e auditoria',
+        id: 'settings-mcp-endpoint',
+        selector: '[data-tour="settings-mcp-endpoint"]',
+        fallbackSelector: '[data-tour="settings-mcp-panel"]',
+        kicker: 'Conexão',
+        title: 'Endereço e exemplos prontos',
         summary:
-          'Copie o endpoint Streamable HTTP, gere tokens com escopos mínimos (leitura, escrita ou exclusão), acompanhe clientes OAuth e revise o log de auditoria.',
-        tip: 'Comece com escopo mcp:read para testar seus agentes sem risco de alterar lançamentos.',
+          'Veja se o servidor para assistentes de IA está ativo, copie o endereço de conexão e escolha o exemplo pronto para o seu aplicativo.',
+        tip: 'Esta integração é opcional e funciona na sua rede local sem expor seus dados publicamente.',
+      },
+      {
+        id: 'settings-mcp-tokens',
+        selector: '[data-tour="settings-mcp-tokens"]',
+        optional: true,
+        kicker: 'Chaves e permissões',
+        title: 'Tokens com acesso mínimo',
+        summary:
+          'Crie uma chave apenas com o necessário. "Somente leitura" deixa o assistente responder perguntas sem alterar seus lançamentos.',
+        tip: 'Ao lado você acompanha o último uso e revoga qualquer chave ou conexão OAuth na hora.',
+      },
+      {
+        id: 'settings-mcp-audit',
+        selector: '[data-tour="settings-mcp-audit"]',
+        optional: true,
+        kicker: 'Transparência',
+        title: 'Registro das últimas 30 ações',
+        summary:
+          'Toda consulta, alteração ou tentativa bloqueada feita por um assistente aparece neste histórico para você conferir.',
+        tip: 'Revise o registro se notar qualquer mudança inesperada ou ao testar um novo agente.',
       },
     ],
   },
@@ -594,6 +695,7 @@ export function resolveScreenTour(
   if (cleanPath === '/ferramentas') {
     if (tab === 'backup') return SCREEN_TOURS['settings-backup'];
     if (tab === 'usuarios') return SCREEN_TOURS['settings-usuarios'];
+    if (tab === 'alertas') return SCREEN_TOURS['settings-alertas'];
     if (tab === 'mcp') return SCREEN_TOURS['settings-mcp'];
     return SCREEN_TOURS['settings-importar'];
   }

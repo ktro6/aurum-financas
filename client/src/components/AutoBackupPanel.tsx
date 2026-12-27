@@ -237,7 +237,7 @@ export function AutoBackupPanel({
       )}
 
       {/* Configuração do agendamento interno + lista de snapshots */}
-      <Card className="space-y-5">
+      <Card data-tour="settings-backup-auto" className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="font-bold text-base text-[var(--text-primary)] flex items-center gap-2">
@@ -397,7 +397,7 @@ export function AutoBackupPanel({
 
       {/* Zona de Perigo — Limpar dados financeiros (Reset) */}
       {isAdmin && (
-        <Card className="space-y-4 border-[var(--accent-danger)]/35">
+        <Card data-tour="settings-backup-reset" className="space-y-4 border-[var(--accent-danger)]/35">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="font-bold text-base text-[var(--text-primary)] flex items-center gap-2">

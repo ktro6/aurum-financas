@@ -227,7 +227,7 @@ export function DashboardPage({
             <Banner
               status="warning"
               title={`Último backup realizado há ${backupStatus.daysSinceLastBackup} dia(s)`}
-              description="Seu backup está acima do limite configurado. Acesse Configurações > Backup para gerar um snapshot SQLite agora."
+              description="Seu backup está acima do limite configurado. Acesse Ferramentas → Backup para gerar um snapshot SQLite agora."
               endContent={
                 <Button
                   size="sm"
@@ -271,7 +271,7 @@ export function DashboardPage({
       />
 
       {/* Seção recolhível secundária: gráficos históricos, despesas por categoria (rosca/barras) e previsão de faturas */}
-      <Card className="py-4 px-5 sm:px-6">
+      <Card data-tour="dashboard-analytics" className="py-4 px-5 sm:px-6">
         <CollapsibleSection
           title="Análises e Histórico (6 meses)"
           hint="Receitas vs. Despesas, categorias e previsão de faturas"
